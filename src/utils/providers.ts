@@ -1,6 +1,6 @@
 import type { ProviderId } from "../types";
 
-export const PROVIDER_IDS: ProviderId[] = ["aider", "amazonq", "antigravity", "claude", "cline", "codebuddy", "codex", "continue", "copilot", "crush", "cursor", "cursor-agent", "forgecode", "gemini", "goose", "kimi", "kiro", "llm", "opencode", "openhands", "openinterpreter", "pearai", "qwen", "trae", "zed"];
+export const PROVIDER_IDS: ProviderId[] = ["aider", "amazonq", "antigravity", "claude", "cline", "codebuddy", "codex", "continue", "copilot", "crush", "cursor", "cursor-agent", "forgecode", "gemini", "goose", "kimi", "kiro", "llm", "opencode", "openhands", "openinterpreter", "pearai", "qwen", "trae", "zcode", "zed"];
 export const DEFAULT_PROVIDER_ID: ProviderId = "claude";
 
 const PROVIDER_TRANSLATIONS: Record<
@@ -32,6 +32,7 @@ const PROVIDER_TRANSLATIONS: Record<
   qwen: { key: "common.provider.qwen", fallback: "Qwen Code" },
   trae: { key: "common.provider.trae", fallback: "Trae" },
   zed: { key: "common.provider.zed", fallback: "Zed" },
+  zcode: { key: "common.provider.zcode", fallback: "ZCode" },
 };
 
 type TranslateFn = (key: string, defaultValue: string) => string;
@@ -223,6 +224,13 @@ const PROVIDER_SESSION_CAPABILITIES: Record<ProviderId, ProviderSessionCapabilit
     supportsSessionDeletion: false,
     supportsArchiveCreation: false,
   },
+  zcode: {
+    supportsConversationBreakdown: false,
+    supportsNativeRename: false,
+    supportsResumeCommand: false,
+    supportsSessionDeletion: false,
+    supportsArchiveCreation: false,
+  },
 };
 
 export interface ProviderTokenStatsLike {
@@ -262,6 +270,7 @@ export function getProviderId(provider?: ProviderId | string): ProviderId {
     case "pearai":
     case "qwen":
     case "trae":
+    case "zcode":
     case "zed":
     case "claude":
       return provider;
@@ -425,6 +434,7 @@ export const PROVIDER_BADGE_STYLES: Record<ProviderId, string> = {
   aider: "bg-rose-500/15 text-rose-600 dark:text-rose-400",
   amazonq: "bg-zinc-500/15 text-zinc-600 dark:text-zinc-400",
   antigravity: "bg-indigo-500/15 text-indigo-600 dark:text-indigo-400",
+  zcode: "bg-teal-700/15 text-teal-800 dark:text-teal-300",
 };
 
 export function getProviderBadgeStyle(provider?: ProviderId | string): string {

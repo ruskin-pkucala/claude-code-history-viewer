@@ -63,6 +63,7 @@ describe("providers utils", () => {
       "pearai",
       "qwen",
       "trae",
+      "zcode",
       "zed",
     ]);
   });

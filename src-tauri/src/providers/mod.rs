@@ -28,6 +28,7 @@ pub mod q_conversation;
 pub mod qwen;
 pub mod trae;
 pub mod vscode;
+pub mod zcode;
 pub mod zed;
 
 /// Provider identifier
@@ -74,6 +75,8 @@ pub enum ProviderId {
     Zed,
     /// Trae IDE chat (reverse-engineered icube JSON in per-workspace `state.vscdb`).
     Trae,
+    /// `ZCode` CLI (智谱 AI 编码助手, `~/.zcode/cli/db/db.sqlite`).
+    Zcode,
 }
 
 impl ProviderId {
@@ -104,6 +107,7 @@ impl ProviderId {
             Self::Antigravity => "antigravity",
             Self::Zed => "zed",
             Self::Trae => "trae",
+            Self::Zcode => "zcode",
         }
     }
 
@@ -134,6 +138,7 @@ impl ProviderId {
             "antigravity" => Some(Self::Antigravity),
             "zed" => Some(Self::Zed),
             "trae" => Some(Self::Trae),
+            "zcode" => Some(Self::Zcode),
             _ => None,
         }
     }
@@ -165,6 +170,7 @@ impl ProviderId {
             Self::Antigravity => "Antigravity",
             Self::Zed => "Zed",
             Self::Trae => "Trae",
+            Self::Zcode => "ZCode",
         }
     }
 }
@@ -255,6 +261,9 @@ pub fn detect_providers() -> Vec<ProviderInfo> {
         providers.push(info);
     }
     if let Some(info) = copilot::detect() {
+        providers.push(info);
+    }
+    if let Some(info) = zcode::detect() {
         providers.push(info);
     }
 
