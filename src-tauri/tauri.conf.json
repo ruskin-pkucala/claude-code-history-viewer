@@ -6,8 +6,8 @@
   "build": {
     "frontendDist": "../dist",
     "devUrl": "http://localhost:5173",
-    "beforeDevCommand": "just vite-dev",
-    "beforeBuildCommand": "just frontend-build"
+    "beforeDevCommand": "vite",
+    "beforeBuildCommand": "pnpm build"
   },
   "app": {
     "windows": [

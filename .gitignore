@@ -87,3 +87,6 @@ debug.log*
 #   .claude/settings.json — shared harness config
 
 PLAN.md
+
+# 本地工作笔记
+.planning/
