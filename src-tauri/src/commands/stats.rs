@@ -28,6 +28,7 @@ enum StatsProvider {
     Kimi,
     Antigravity,
     Copilot,
+    Zcode,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,6 +67,7 @@ fn stats_provider_id(provider: StatsProvider) -> &'static str {
         StatsProvider::Kimi => "kimi",
         StatsProvider::Antigravity => "antigravity",
         StatsProvider::Copilot => "copilot",
+        StatsProvider::Zcode => "zcode",
     }
 }
 
@@ -222,6 +224,7 @@ fn all_stats_providers() -> HashSet<StatsProvider> {
         StatsProvider::Kimi,
         StatsProvider::Antigravity,
         StatsProvider::Copilot,
+        StatsProvider::Zcode,
     ]
     .into_iter()
     .collect()
@@ -245,6 +248,7 @@ fn parse_active_stats_providers(active_providers: Option<Vec<String>>) -> HashSe
             "kimi" => Some(StatsProvider::Kimi),
             "antigravity" => Some(StatsProvider::Antigravity),
             "copilot" => Some(StatsProvider::Copilot),
+            "zcode" => Some(StatsProvider::Zcode),
             _ => {
                 unknown.push(provider);
                 None
@@ -282,6 +286,8 @@ fn detect_project_provider(project_path: &str) -> StatsProvider {
         || project_path.starts_with("vscode://")
     {
         StatsProvider::Copilot
+    } else if project_path.starts_with("zcode://") {
+        StatsProvider::Zcode
     } else {
         StatsProvider::Claude
     }
@@ -291,6 +297,10 @@ fn detect_project_provider(project_path: &str) -> StatsProvider {
 fn detect_session_provider(session_path: &str) -> StatsProvider {
     if session_path.starts_with("opencode://") {
         return StatsProvider::OpenCode;
+    }
+
+    if session_path.starts_with("zcode://") {
+        return StatsProvider::Zcode;
     }
 
     if is_kimi_path(session_path) {
@@ -1076,6 +1086,7 @@ fn collect_provider_global_file_stats(
         StatsProvider::Kimi => providers::kimi::scan_projects().unwrap_or_default(),
         StatsProvider::Antigravity => providers::antigravity::scan_projects().unwrap_or_default(),
         StatsProvider::Copilot => providers::copilot::scan_projects().unwrap_or_default(),
+        StatsProvider::Zcode => providers::zcode::scan_projects().unwrap_or_default(),
         StatsProvider::Claude => Vec::new(),
     };
 
@@ -1087,6 +1098,7 @@ fn collect_provider_global_file_stats(
         StatsProvider::Kimi => "kimi",
         StatsProvider::Antigravity => "antigravity",
         StatsProvider::Copilot => "copilot",
+        StatsProvider::Zcode => "zcode",
         StatsProvider::Claude => "claude",
     };
 
@@ -1107,6 +1119,7 @@ fn collect_provider_global_file_stats(
                 providers::antigravity::load_sessions(&project.path, false)
             }
             StatsProvider::Copilot => providers::copilot::load_sessions(&project.path, false),
+            StatsProvider::Zcode => providers::zcode::load_sessions(&project.path, false),
             StatsProvider::Claude => Ok(Vec::new()),
         }
         .unwrap_or_default();
@@ -1128,6 +1141,7 @@ fn collect_provider_global_file_stats(
                 StatsProvider::Kimi => providers::kimi::load_messages(file_path),
                 StatsProvider::Antigravity => providers::antigravity::load_messages(file_path),
                 StatsProvider::Copilot => providers::copilot::load_messages(file_path),
+                StatsProvider::Zcode => providers::zcode::load_messages(file_path),
                 StatsProvider::Claude => Ok(Vec::new()),
             }
             .unwrap_or_default();
@@ -1852,6 +1866,21 @@ fn resolve_provider_project_name(provider: StatsProvider, project_path: &str) ->
                     .map(|project| project.name)
             })
             .unwrap_or_else(|| "Copilot".to_string()),
+        StatsProvider::Zcode => {
+            if let Ok(projects) = providers::zcode::scan_projects() {
+                if let Some(project) = projects.into_iter().find(|p| p.path == project_path) {
+                    return project.name;
+                }
+            }
+            project_path
+                .strip_prefix("zcode://")
+                .and_then(|p| {
+                    PathBuf::from(p)
+                        .file_name()
+                        .map(|n| n.to_string_lossy().to_string())
+                })
+                .unwrap_or_else(|| project_path.to_string())
+        }
     }
 }
 
@@ -1923,6 +1952,14 @@ fn resolve_provider_project_name_from_session(
             }
             "Copilot".to_string()
         }
+        StatsProvider::Zcode => {
+            let project_part = session_path
+                .strip_prefix("zcode://")
+                .and_then(|rest| rest.split('/').next())
+                .unwrap_or("unknown");
+            let project_path = format!("zcode://{project_part}");
+            resolve_provider_project_name(provider, &project_path)
+        }
         StatsProvider::Claude => "unknown".to_string(),
     }
 }
@@ -1940,6 +1977,7 @@ fn load_provider_sessions_for_stats(
         StatsProvider::Kimi => providers::kimi::load_sessions(project_path, false),
         StatsProvider::Antigravity => providers::antigravity::load_sessions(project_path, false),
         StatsProvider::Copilot => providers::copilot::load_sessions(project_path, false),
+        StatsProvider::Zcode => providers::zcode::load_sessions(project_path, false),
         StatsProvider::Claude => {
             Err("Claude sessions are handled by legacy stats path".to_string())
         }
@@ -1959,6 +1997,7 @@ fn load_provider_messages_for_stats(
         StatsProvider::Kimi => providers::kimi::load_messages(&session.file_path),
         StatsProvider::Antigravity => providers::antigravity::load_messages(&session.file_path),
         StatsProvider::Copilot => providers::copilot::load_messages(&session.file_path),
+        StatsProvider::Zcode => providers::zcode::load_messages(&session.file_path),
         StatsProvider::Claude => {
             Err("Claude messages are handled by legacy stats path".to_string())
         }
@@ -2706,6 +2745,7 @@ pub async fn get_session_token_stats(
             StatsProvider::Kimi => providers::kimi::load_messages(&session_path)?,
             StatsProvider::Antigravity => providers::antigravity::load_messages(&session_path)?,
             StatsProvider::Copilot => providers::copilot::load_messages(&session_path)?,
+            StatsProvider::Zcode => providers::zcode::load_messages(&session_path)?,
             StatsProvider::Claude => Vec::new(),
         };
 
@@ -3631,6 +3671,13 @@ pub async fn get_global_stats_summary(
             collect_provider_global_file_stats(StatsProvider::Antigravity, mode, s_ref, e_ref);
         project_names.extend(antigravity_projects);
         file_stats.extend(antigravity_stats);
+    }
+
+    if providers_to_include.contains(&StatsProvider::Zcode) {
+        let (zcode_stats, zcode_projects) =
+            collect_provider_global_file_stats(StatsProvider::Zcode, mode, s_ref, e_ref);
+        project_names.extend(zcode_projects);
+        file_stats.extend(zcode_stats);
     }
 
     // When date filtering is active, exclude sessions that ended up with zero messages
