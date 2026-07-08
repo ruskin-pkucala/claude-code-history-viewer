@@ -102,8 +102,25 @@ fn extract_actual_path(project_id: &str) -> String {
     format!("/{}", rest.join("/"))
 }
 
-/// Parse virtual URI `zcode://{project_id}` -> `project_id`
-fn parse_project_path(project_path: &str) -> Result<String, String> {
+/// Deterministic hash of a directory path for disambiguating multi-directory
+/// [`project_ids`]. Uses FNV-1a (same as [`OpenCode`]'s [`stable_directory_hash`]).
+fn stable_directory_hash(directory: &str) -> String {
+    let normalized = directory.trim().replace('\\', "/");
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in normalized.as_bytes() {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    format!("{hash:016x}")
+}
+
+/// Parse virtual URI `zcode://{project_id}[-dir-{hash}]` -> (`project_id`, `Option<directory_hash>`)
+///
+/// When a [`project_id`] has multiple directories, the virtual path includes a
+/// `-dir-{16-hex-char}` suffix (e.g. `zcode://proj_xxx-dir-0a1b2c3d4e5f6a7b`).
+/// This function strips that suffix and returns the hash separately so that
+/// `load_sessions` can filter by directory.
+fn parse_project_path(project_path: &str) -> Result<(String, Option<String>), String> {
     let project_id = project_path
         .strip_prefix("zcode://")
         .ok_or_else(|| format!("Invalid ZCode project path: {project_path}"))?;
@@ -113,14 +130,34 @@ fn parse_project_path(project_path: &str) -> Result<String, String> {
             "Invalid ZCode project_id (must start with proj_): {project_path}"
         ));
     }
-    if !is_safe_storage_id(project_id) {
+
+    // Check for `-dir-{16-hex}` suffix (multi-directory disambiguation)
+    let dir_marker = "-dir-";
+    let (real_id, dir_hash) = if let Some(marker_pos) = project_id.rfind(dir_marker) {
+        let potential_hash = &project_id[marker_pos + dir_marker.len()..];
+        // Validate: 16 hex chars and the part before marker starts with proj_
+        if potential_hash.len() == 16 && potential_hash.chars().all(|c| c.is_ascii_hexdigit()) {
+            let before = &project_id[..marker_pos];
+            if before.starts_with("proj_") {
+                (before.to_string(), Some(potential_hash.to_string()))
+            } else {
+                (project_id.to_string(), None)
+            }
+        } else {
+            (project_id.to_string(), None)
+        }
+    } else {
+        (project_id.to_string(), None)
+    };
+
+    if !is_safe_storage_id(&real_id) {
         return Err(format!("Invalid ZCode project path: {project_path}"));
     }
-    Ok(project_id.to_string())
+    Ok((real_id, dir_hash))
 }
 
-/// Parse virtual URI `zcode://{project_id}/{session_id}` -> (`project_id`, `session_id`)
-fn parse_session_path(session_path: &str) -> Result<(String, String), String> {
+/// Parse virtual URI `zcode://{project_id}[-dir-{hash}]/{session_id}` -> (`project_id`, `Option<directory_hash>`, `session_id`)
+fn parse_session_path(session_path: &str) -> Result<(String, Option<String>, String), String> {
     let path_part = session_path
         .strip_prefix("zcode://")
         .ok_or_else(|| format!("Invalid ZCode session path: {session_path}"))?;
@@ -128,15 +165,34 @@ fn parse_session_path(session_path: &str) -> Result<(String, String), String> {
     if parts.len() < 2 {
         return Err(format!("Invalid ZCode session path: {session_path}"));
     }
-    let project_id = parts[0];
+    let raw_project_id = parts[0];
     let session_id = parts[1];
 
-    if !project_id.starts_with("proj_") {
+    if !raw_project_id.starts_with("proj_") {
         return Err(format!(
-            "Invalid ZCode project_id (must start with proj_): {project_id}"
+            "Invalid ZCode project_id (must start with proj_): {raw_project_id}"
         ));
     }
-    if !is_safe_storage_id(project_id) {
+
+    // Strip `-dir-{16-hex}` suffix if present
+    let dir_marker = "-dir-";
+    let (project_id, dir_hash) = if let Some(marker_pos) = raw_project_id.rfind(dir_marker) {
+        let potential_hash = &raw_project_id[marker_pos + dir_marker.len()..];
+        if potential_hash.len() == 16 && potential_hash.chars().all(|c| c.is_ascii_hexdigit()) {
+            let before = &raw_project_id[..marker_pos];
+            if before.starts_with("proj_") {
+                (before.to_string(), Some(potential_hash.to_string()))
+            } else {
+                (raw_project_id.to_string(), None)
+            }
+        } else {
+            (raw_project_id.to_string(), None)
+        }
+    } else {
+        (raw_project_id.to_string(), None)
+    };
+
+    if !is_safe_storage_id(&project_id) {
         return Err(format!("Invalid ZCode project_id: {project_id}"));
     }
     if !session_id.starts_with("sess_") {
@@ -147,7 +203,7 @@ fn parse_session_path(session_path: &str) -> Result<(String, String), String> {
     if !is_safe_storage_id(session_id) {
         return Err(format!("Invalid ZCode session_id: {session_id}"));
     }
-    Ok((project_id.to_string(), session_id.to_string()))
+    Ok((project_id, dir_hash, session_id.to_string()))
 }
 
 // ============================================================================
@@ -642,47 +698,97 @@ pub fn scan_projects() -> Result<Vec<ClaudeProject>, String> {
 pub fn scan_projects_from_path(base_path: &str) -> Result<Vec<ClaudeProject>, String> {
     let conn = open_db(base_path).ok_or("ZCode database not found")?;
 
+    // Group by project_id first to detect multi-directory projects.
+    // Same project_id can have different directories when the user moved folders;
+    // those must be split into separate virtual projects (like OpenCode's global-dir- pattern).
     let mut stmt = conn
         .prepare(
-            "SELECT project_id, COUNT(*) as session_count,
+            "SELECT project_id, directory, COUNT(*) as session_count,
                     MIN(time_created) as first_created, MAX(time_updated) as last_updated
              FROM session
              WHERE parent_id IS NULL
-             GROUP BY project_id",
+             GROUP BY project_id, directory",
         )
         .map_err(|e| format!("ZCode query failed: {e}"))?;
 
     let rows = stmt
         .query_map([], |row| {
             let project_id: String = row.get(0)?;
-            let session_count: usize = row.get(1)?;
-            let first_created: Option<u64> = row.get(2)?;
-            let last_updated: Option<u64> = row.get(3)?;
-            Ok((project_id, session_count, first_created, last_updated))
+            let directory: String = row.get(1)?;
+            let session_count: usize = row.get(2)?;
+            let first_created: Option<u64> = row.get(3)?;
+            let last_updated: Option<u64> = row.get(4)?;
+            Ok((
+                project_id,
+                directory,
+                session_count,
+                first_created,
+                last_updated,
+            ))
         })
         .map_err(|e| format!("ZCode query failed: {e}"))?;
 
-    let mut projects: Vec<ClaudeProject> = rows
-        .filter_map(std::result::Result::ok)
-        .map(|(project_id, session_count, first_created, last_updated)| {
-            let name = extract_project_name(&project_id);
-            let actual_path = extract_actual_path(&project_id);
-            let last_modified =
-                epoch_ms_to_rfc3339(last_updated.unwrap_or(0).max(first_created.unwrap_or(0)));
+    // Collect rows to detect multi-directory project_ids
+    #[allow(clippy::type_complexity)]
+    let raw: Vec<(String, String, usize, Option<u64>, Option<u64>)> =
+        rows.filter_map(std::result::Result::ok).collect();
 
-            ClaudeProject {
-                name,
-                path: format!("zcode://{project_id}"),
-                actual_path,
-                session_count,
-                message_count: 0,
-                last_modified,
-                git_info: None,
-                provider: Some("zcode".to_string()),
-                storage_type: Some("sqlite".to_string()),
-                custom_directory_label: None,
-            }
-        })
+    // Count directories per project_id (consume references first)
+    let dir_count: std::collections::HashMap<String, usize> = {
+        let mut m = std::collections::HashMap::new();
+        for (pid, _, _, _, _) in &raw {
+            *m.entry(pid.clone()).or_insert(0) += 1;
+        }
+        m
+    };
+
+    let mut projects: Vec<ClaudeProject> = raw
+        .into_iter()
+        .map(
+            |(project_id, directory, session_count, first_created, last_updated)| {
+                // Prefer the last segment of directory for display name;
+                // fall back to last segment of project_id if directory is empty.
+                let name = if directory.trim().is_empty() {
+                    extract_project_name(&project_id)
+                } else {
+                    Path::new(&directory)
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .filter(|s| !s.is_empty())
+                        .map(String::from)
+                        .unwrap_or_else(|| extract_project_name(&project_id))
+                };
+                let actual_path = if directory.trim().is_empty() {
+                    extract_actual_path(&project_id)
+                } else {
+                    directory.clone()
+                };
+                let last_modified =
+                    epoch_ms_to_rfc3339(last_updated.unwrap_or(0).max(first_created.unwrap_or(0)));
+
+                // When a project_id has multiple directories, disambiguate the
+                // virtual path with a directory hash (like OpenCode's global-dir-).
+                let path = if dir_count.get(project_id.as_str()).copied().unwrap_or(0) > 1 {
+                    let hash = stable_directory_hash(&directory);
+                    format!("zcode://{project_id}-dir-{hash}")
+                } else {
+                    format!("zcode://{project_id}")
+                };
+
+                ClaudeProject {
+                    name,
+                    path,
+                    actual_path,
+                    session_count,
+                    message_count: 0,
+                    last_modified,
+                    git_info: None,
+                    provider: Some("zcode".to_string()),
+                    storage_type: Some("sqlite".to_string()),
+                    custom_directory_label: None,
+                }
+            },
+        )
         .collect();
 
     projects.sort_by(|a, b| b.last_modified.cmp(&a.last_modified));
@@ -703,22 +809,51 @@ pub fn load_sessions_from_path(
     base_path: &str,
     project_path: &str,
 ) -> Result<Vec<ClaudeSession>, String> {
-    let project_id = parse_project_path(project_path)?;
+    let (project_id, dir_hash) = parse_project_path(project_path)?;
 
     let conn = open_db(base_path).ok_or_else(|| "ZCode database not found".to_string())?;
 
+    // When a directory hash is present (multi-dir project), we need to find
+    // the matching directory value. Query all directories for this project_id
+    // and match by hash.
+    let directory_filter = if let Some(ref hash) = dir_hash {
+        let mut dir_stmt = conn
+            .prepare("SELECT DISTINCT directory FROM session WHERE project_id = ?1")
+            .map_err(|e| format!("ZCode query failed: {e}"))?;
+
+        let directories: Vec<String> = dir_stmt
+            .query_map([project_id.clone()], |row| row.get(0))
+            .map_err(|e| format!("ZCode query failed: {e}"))?
+            .filter_map(std::result::Result::ok)
+            .collect();
+
+        directories
+            .into_iter()
+            .find(|d| stable_directory_hash(d) == *hash)
+    } else {
+        None
+    };
+
+    let sql = if directory_filter.is_some() {
+        "SELECT s.id, s.title, s.time_created, s.time_updated,
+                (SELECT COUNT(*) FROM message m WHERE m.session_id = s.id) as message_count
+         FROM session s
+         WHERE s.project_id = ?1 AND s.parent_id IS NULL AND s.directory = ?2
+         ORDER BY s.time_updated DESC"
+    } else {
+        "SELECT s.id, s.title, s.time_created, s.time_updated,
+                (SELECT COUNT(*) FROM message m WHERE m.session_id = s.id) as message_count
+         FROM session s
+         WHERE s.project_id = ?1 AND s.parent_id IS NULL
+         ORDER BY s.time_updated DESC"
+    };
+
     let mut stmt = conn
-        .prepare(
-            "SELECT s.id, s.title, s.time_created, s.time_updated,
-                    (SELECT COUNT(*) FROM message m WHERE m.session_id = s.id) as message_count
-             FROM session s
-             WHERE s.project_id = ?1 AND s.parent_id IS NULL
-             ORDER BY s.time_updated DESC",
-        )
+        .prepare(sql)
         .map_err(|e| format!("ZCode query failed: {e}"))?;
 
-    let sessions: Vec<ClaudeSession> = stmt
-        .query_map([project_id.clone()], |row| {
+    let sessions: Vec<ClaudeSession> = if let Some(ref dir) = directory_filter {
+        stmt.query_map(rusqlite::params![project_id, dir], |row| {
             let session_id: String = row.get(0)?;
             let title: String = row.get(1)?;
             let time_created: u64 = row.get(2)?;
@@ -748,7 +883,40 @@ pub fn load_sessions_from_path(
         })
         .map_err(|e| format!("ZCode query failed: {e}"))?
         .filter_map(std::result::Result::ok)
-        .collect();
+        .collect()
+    } else {
+        stmt.query_map([project_id.clone()], |row| {
+            let session_id: String = row.get(0)?;
+            let title: String = row.get(1)?;
+            let time_created: u64 = row.get(2)?;
+            let time_updated: u64 = row.get(3)?;
+            let message_count: usize = row.get(4)?;
+
+            let created_at = epoch_ms_to_rfc3339(time_created);
+            let updated_at = epoch_ms_to_rfc3339(time_updated);
+
+            Ok(ClaudeSession {
+                session_id: format!("zcode://{session_id}"),
+                actual_session_id: session_id.clone(),
+                file_path: format!("zcode://{project_id}/{session_id}"),
+                project_name: String::new(),
+                message_count,
+                first_message_time: created_at.clone(),
+                last_message_time: updated_at.clone(),
+                last_modified: updated_at,
+                has_tool_use: false,
+                has_errors: false,
+                summary: if title.is_empty() { None } else { Some(title) },
+                is_renamed: false,
+                provider: Some("zcode".to_string()),
+                storage_type: Some("sqlite".to_string()),
+                entrypoint: None,
+            })
+        })
+        .map_err(|e| format!("ZCode query failed: {e}"))?
+        .filter_map(std::result::Result::ok)
+        .collect()
+    };
 
     Ok(sessions)
 }
@@ -756,7 +924,7 @@ pub fn load_sessions_from_path(
 /// Load messages for a `ZCode` session
 pub fn load_messages(session_path: &str) -> Result<Vec<ClaudeMessage>, String> {
     let base_path = get_base_path().ok_or_else(|| "ZCode not found".to_string())?;
-    let (_project_id, session_id) = parse_session_path(session_path)?;
+    let (_project_id, _dir_hash, session_id) = parse_session_path(session_path)?;
     let conn = open_db(&base_path).ok_or_else(|| "ZCode database not found".to_string())?;
     load_messages_with_conn(&conn, &session_id, &base_path)
 }
@@ -969,6 +1137,7 @@ mod tests {
                 id TEXT PRIMARY KEY,
                 project_id TEXT NOT NULL,
                 title TEXT NOT NULL DEFAULT '',
+                directory TEXT NOT NULL DEFAULT '',
                 time_created INTEGER NOT NULL,
                 time_updated INTEGER NOT NULL,
                 parent_id TEXT
@@ -994,14 +1163,15 @@ mod tests {
     }
 
     fn seed_test_data(conn: &Connection) {
-        // Project with 2 top-level sessions
+        // Project with 2 top-level sessions (same directory)
         conn.execute(
-            "INSERT INTO session (id, project_id, title, time_created, time_updated)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
+            "INSERT INTO session (id, project_id, title, directory, time_created, time_updated)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
             rusqlite::params![
                 "sess_001",
                 "proj_c-users-ruskin-desktop-26-sitevision",
                 "Test session 1",
+                "C:\\Users\\Ruskin\\desktop\\26\\sitevision",
                 1700000000000_i64,
                 1700000050000_i64
             ],
@@ -1009,12 +1179,13 @@ mod tests {
         .unwrap();
 
         conn.execute(
-            "INSERT INTO session (id, project_id, title, time_created, time_updated)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
+            "INSERT INTO session (id, project_id, title, directory, time_created, time_updated)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
             rusqlite::params![
                 "sess_002",
                 "proj_c-users-ruskin-desktop-26-sitevision",
                 "Test session 2",
+                "C:\\Users\\Ruskin\\desktop\\26\\sitevision",
                 1700000100000_i64,
                 1700000150000_i64
             ],
@@ -1023,12 +1194,13 @@ mod tests {
 
         // Child session (should be excluded)
         conn.execute(
-            "INSERT INTO session (id, project_id, title, time_created, time_updated, parent_id)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            "INSERT INTO session (id, project_id, title, directory, time_created, time_updated, parent_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             rusqlite::params![
                 "sess_child_001",
                 "proj_c-users-ruskin-desktop-26-sitevision",
                 "Child session",
+                "C:\\Users\\Ruskin\\desktop\\26\\sitevision",
                 1700000200000_i64,
                 1700000250000_i64,
                 "sess_001"
@@ -1038,12 +1210,13 @@ mod tests {
 
         // Different project
         conn.execute(
-            "INSERT INTO session (id, project_id, title, time_created, time_updated)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
+            "INSERT INTO session (id, project_id, title, directory, time_created, time_updated)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
             rusqlite::params![
                 "sess_003",
                 "proj_c-users-ruskin-projects-myapp",
                 "Other project session",
+                "C:\\Users\\Ruskin\\projects\\myapp",
                 1700000300000_i64,
                 1700000350000_i64
             ],
@@ -1158,7 +1331,7 @@ mod tests {
         drop(conn);
 
         let projects = scan_projects_from_path(&tmp.path().to_string_lossy()).unwrap();
-        // Two distinct project_ids
+        // Two distinct project_ids (each with a single directory)
         assert_eq!(projects.len(), 2);
 
         let sitevision = projects
@@ -1166,7 +1339,13 @@ mod tests {
             .find(|p| p.path.contains("sitevision"))
             .expect("sitevision project should exist");
         assert_eq!(sitevision.session_count, 2); // Only top-level sessions
+                                                 // Name comes from directory column's last segment
         assert_eq!(sitevision.name, "sitevision");
+        // actual_path comes from directory column
+        assert_eq!(
+            sitevision.actual_path,
+            "C:\\Users\\Ruskin\\desktop\\26\\sitevision"
+        );
         assert_eq!(sitevision.provider, Some("zcode".to_string()));
         assert_eq!(sitevision.storage_type, Some("sqlite".to_string()));
 
@@ -1176,6 +1355,7 @@ mod tests {
             .expect("myapp project should exist");
         assert_eq!(myapp.session_count, 1);
         assert_eq!(myapp.name, "myapp");
+        assert_eq!(myapp.actual_path, "C:\\Users\\Ruskin\\projects\\myapp");
     }
 
     #[test]
@@ -1207,7 +1387,7 @@ mod tests {
 
         let base_path = tmp.path().to_string_lossy().to_string();
         let session_path = "zcode://proj_c-users-ruskin-desktop-26-sitevision/sess_001";
-        let (_project_id, session_id) = parse_session_path(session_path).unwrap();
+        let (_project_id, _dir_hash, session_id) = parse_session_path(session_path).unwrap();
         let conn2 = open_db(&base_path).unwrap();
         let messages = load_messages_with_conn(&conn2, &session_id, &base_path).unwrap();
 
@@ -1256,7 +1436,7 @@ mod tests {
 
         let base_path = tmp.path().to_string_lossy().to_string();
         let session_path = "zcode://proj_c-users-ruskin-desktop-26-sitevision/sess_001";
-        let (_project_id, session_id) = parse_session_path(session_path).unwrap();
+        let (_project_id, _dir_hash, session_id) = parse_session_path(session_path).unwrap();
         let conn2 = open_db(&base_path).unwrap();
         let messages = load_messages_with_conn(&conn2, &session_id, &base_path).unwrap();
 
@@ -1356,14 +1536,35 @@ mod tests {
 
     #[test]
     fn parse_project_path_validates_prefix() {
-        assert!(parse_project_path("zcode://proj_abc").is_ok());
+        // Without dir hash
+        let (id, hash) = parse_project_path("zcode://proj_abc").unwrap();
+        assert_eq!(id, "proj_abc");
+        assert!(hash.is_none());
+
+        // With dir hash
+        let (id, hash) = parse_project_path("zcode://proj_abc-dir-0a1b2c3d4e5f6a7b").unwrap();
+        assert_eq!(id, "proj_abc");
+        assert_eq!(hash, Some("0a1b2c3d4e5f6a7b".to_string()));
+
         assert!(parse_project_path("zcode://abc").is_err()); // missing proj_ prefix
         assert!(parse_project_path("opencode://proj_abc").is_err()); // wrong scheme
     }
 
     #[test]
     fn parse_session_path_validates_prefixes() {
-        assert!(parse_session_path("zcode://proj_abc/sess_001").is_ok());
+        // Without dir hash
+        let (pid, hash, sid) = parse_session_path("zcode://proj_abc/sess_001").unwrap();
+        assert_eq!(pid, "proj_abc");
+        assert!(hash.is_none());
+        assert_eq!(sid, "sess_001");
+
+        // With dir hash
+        let (pid, hash, sid) =
+            parse_session_path("zcode://proj_abc-dir-0a1b2c3d4e5f6a7b/sess_001").unwrap();
+        assert_eq!(pid, "proj_abc");
+        assert_eq!(hash, Some("0a1b2c3d4e5f6a7b".to_string()));
+        assert_eq!(sid, "sess_001");
+
         assert!(parse_session_path("zcode://abc/sess_001").is_err()); // missing proj_
         assert!(parse_session_path("zcode://proj_abc/001").is_err()); // missing sess_
     }
@@ -1426,5 +1627,157 @@ mod tests {
         assert_eq!(items[1]["type"], "tool_result");
         assert_eq!(items[1]["is_error"], true);
         assert_eq!(items[1]["content"], "command not found");
+    }
+
+    #[test]
+    fn multi_directory_project_splits_into_virtual_projects() {
+        let tmp = tempfile::tempdir().unwrap();
+        let conn = create_test_db(tmp.path());
+
+        // Same project_id, two different directories (user moved the folder)
+        conn.execute(
+            "INSERT INTO session (id, project_id, title, directory, time_created, time_updated)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            rusqlite::params![
+                "sess_a1",
+                "proj_c-users-ruskin-desktop-26-sitevision",
+                "Session in old dir",
+                "C:\\Users\\Ruskin\\desktop\\26\\sitevision",
+                1700000000000_i64,
+                1700000050000_i64
+            ],
+        )
+        .unwrap();
+
+        conn.execute(
+            "INSERT INTO session (id, project_id, title, directory, time_created, time_updated)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            rusqlite::params![
+                "sess_a2",
+                "proj_c-users-ruskin-desktop-26-sitevision",
+                "Session in new dir",
+                "D:\\Projects\\sitevision",
+                1700000100000_i64,
+                1700000150000_i64
+            ],
+        )
+        .unwrap();
+
+        drop(conn);
+
+        let projects = scan_projects_from_path(&tmp.path().to_string_lossy()).unwrap();
+
+        // Same project_id with 2 directories → 2 virtual projects
+        assert_eq!(projects.len(), 2);
+
+        // Both should have -dir- suffix
+        assert!(projects[0].path.contains("-dir-"));
+        assert!(projects[1].path.contains("-dir-"));
+
+        // Each has 1 session
+        assert_eq!(projects[0].session_count, 1);
+        assert_eq!(projects[1].session_count, 1);
+
+        // Names come from directory's last segment
+        let names: Vec<&str> = projects.iter().map(|p| p.name.as_str()).collect();
+        assert!(names.contains(&"sitevision"));
+
+        // actual_path comes from directory column
+        let paths: Vec<&str> = projects.iter().map(|p| p.actual_path.as_str()).collect();
+        assert!(paths.contains(&"C:\\Users\\Ruskin\\desktop\\26\\sitevision"));
+        assert!(paths.contains(&"D:\\Projects\\sitevision"));
+    }
+
+    #[test]
+    fn load_sessions_filters_by_directory_hash() {
+        let tmp = tempfile::tempdir().unwrap();
+        let conn = create_test_db(tmp.path());
+
+        // Same project_id, two directories
+        let dir1 = "C:\\Users\\Ruskin\\desktop\\26\\sitevision";
+        let dir2 = "D:\\Projects\\sitevision";
+
+        conn.execute(
+            "INSERT INTO session (id, project_id, title, directory, time_created, time_updated)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            rusqlite::params![
+                "sess_b1",
+                "proj_c-users-ruskin-desktop-26-sitevision",
+                "Session in dir1",
+                dir1,
+                1700000000000_i64,
+                1700000050000_i64
+            ],
+        )
+        .unwrap();
+
+        conn.execute(
+            "INSERT INTO session (id, project_id, title, directory, time_created, time_updated)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            rusqlite::params![
+                "sess_b2",
+                "proj_c-users-ruskin-desktop-26-sitevision",
+                "Session in dir2",
+                dir2,
+                1700000100000_i64,
+                1700000150000_i64
+            ],
+        )
+        .unwrap();
+
+        drop(conn);
+
+        // Load sessions for the first directory using its hash
+        let hash1 = stable_directory_hash(dir1);
+        let project_path = format!("zcode://proj_c-users-ruskin-desktop-26-sitevision-dir-{hash1}");
+        let sessions =
+            load_sessions_from_path(&tmp.path().to_string_lossy(), &project_path).unwrap();
+
+        // Should only get sessions from dir1
+        assert_eq!(sessions.len(), 1);
+        assert_eq!(sessions[0].actual_session_id, "sess_b1");
+        assert_eq!(sessions[0].summary, Some("Session in dir1".to_string()));
+
+        // Load sessions for the second directory
+        let hash2 = stable_directory_hash(dir2);
+        let project_path2 =
+            format!("zcode://proj_c-users-ruskin-desktop-26-sitevision-dir-{hash2}");
+        let sessions2 =
+            load_sessions_from_path(&tmp.path().to_string_lossy(), &project_path2).unwrap();
+
+        assert_eq!(sessions2.len(), 1);
+        assert_eq!(sessions2[0].actual_session_id, "sess_b2");
+    }
+
+    #[test]
+    fn single_directory_project_has_no_dir_suffix() {
+        let tmp = tempfile::tempdir().unwrap();
+        let conn = create_test_db(tmp.path());
+
+        // Single directory — no -dir- suffix needed
+        conn.execute(
+            "INSERT INTO session (id, project_id, title, directory, time_created, time_updated)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            rusqlite::params![
+                "sess_c1",
+                "proj_c-users-ruskin-projects-myapp",
+                "My app session",
+                "C:\\Users\\Ruskin\\projects\\myapp",
+                1700000000000_i64,
+                1700000050000_i64
+            ],
+        )
+        .unwrap();
+
+        drop(conn);
+
+        let projects = scan_projects_from_path(&tmp.path().to_string_lossy()).unwrap();
+        assert_eq!(projects.len(), 1);
+        // No -dir- suffix for single-directory projects
+        assert!(!projects[0].path.contains("-dir-"));
+        assert_eq!(
+            projects[0].path,
+            "zcode://proj_c-users-ruskin-projects-myapp"
+        );
     }
 }
