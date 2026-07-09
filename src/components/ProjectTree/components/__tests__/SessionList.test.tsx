@@ -92,6 +92,9 @@ vi.mock("@/store/useAppStore", () => ({
 
 // Helper to create mock session
 function createMockSession(overrides: Partial<ClaudeSession> = {}): ClaudeSession {
+  // last_message_time defaults to last_modified so sorting by content time
+  // (SessionList's actual key) mirrors the last_modified values tests rely on.
+  const last_modified = overrides.last_modified ?? "2024-01-01T12:00:00Z";
   return {
     session_id: overrides.session_id ?? "test-session-id",
     actual_session_id: overrides.actual_session_id ?? "actual-session-id",
@@ -99,8 +102,8 @@ function createMockSession(overrides: Partial<ClaudeSession> = {}): ClaudeSessio
     project_name: overrides.project_name ?? "test-project",
     message_count: overrides.message_count ?? 10,
     first_message_time: overrides.first_message_time ?? "2024-01-01T00:00:00Z",
-    last_message_time: overrides.last_message_time ?? "2024-01-01T12:00:00Z",
-    last_modified: overrides.last_modified ?? "2024-01-01T12:00:00Z",
+    last_message_time: overrides.last_message_time ?? last_modified,
+    last_modified,
     has_tool_use: overrides.has_tool_use ?? false,
     has_errors: overrides.has_errors ?? false,
     summary: overrides.summary,
