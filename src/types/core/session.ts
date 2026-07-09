@@ -8,7 +8,7 @@
 // Provider Types
 // ============================================================================
 
-export type ProviderId = "aider" | "amazonq" | "antigravity" | "claude" | "cline" | "codebuddy" | "codex" | "continue" | "copilot" | "crush" | "cursor" | "cursor-agent" | "forgecode" | "gemini" | "goose" | "kimi" | "kiro" | "llm" | "opencode" | "openhands" | "openinterpreter" | "pearai" | "qwen" | "trae" | "zcode" | "zed";
+export type ProviderId = "aider" | "amazonq" | "antigravity" | "claude" | "claudeweb" | "cline" | "codebuddy" | "codex" | "continue" | "copilot" | "crush" | "cursor" | "cursor-agent" | "forgecode" | "gemini" | "goose" | "kimi" | "kiro" | "llm" | "opencode" | "openhands" | "openinterpreter" | "pearai" | "qwen" | "trae" | "zcode" | "zed";
 
 export interface ProviderInfo {
   id: ProviderId;

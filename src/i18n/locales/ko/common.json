@@ -120,6 +120,7 @@
   "common.provider.aider": "Aider",
   "common.provider.amazonq": "Amazon Q CLI",
   "common.provider.claude": "Claude Code",
+  "common.provider.claudeweb": "Claude.ai(웹)",
   "common.provider.cline": "Cline",
   "common.provider.codebuddy": "CodeBuddy Code",
   "common.provider.codex": "Codex CLI",

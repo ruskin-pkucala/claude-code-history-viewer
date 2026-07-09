@@ -1,6 +1,6 @@
 import type { ProviderId } from "../types";
 
-export const PROVIDER_IDS: ProviderId[] = ["aider", "amazonq", "antigravity", "claude", "cline", "codebuddy", "codex", "continue", "copilot", "crush", "cursor", "cursor-agent", "forgecode", "gemini", "goose", "kimi", "kiro", "llm", "opencode", "openhands", "openinterpreter", "pearai", "qwen", "trae", "zcode", "zed"];
+export const PROVIDER_IDS: ProviderId[] = ["aider", "amazonq", "antigravity", "claude", "claudeweb", "cline", "codebuddy", "codex", "continue", "copilot", "crush", "cursor", "cursor-agent", "forgecode", "gemini", "goose", "kimi", "kiro", "llm", "opencode", "openhands", "openinterpreter", "pearai", "qwen", "trae", "zcode", "zed"];
 export const DEFAULT_PROVIDER_ID: ProviderId = "claude";
 
 const PROVIDER_TRANSLATIONS: Record<
@@ -11,6 +11,7 @@ const PROVIDER_TRANSLATIONS: Record<
   amazonq: { key: "common.provider.amazonq", fallback: "Amazon Q CLI" },
   antigravity: { key: "common.provider.antigravity", fallback: "Antigravity" },
   claude: { key: "common.provider.claude", fallback: "Claude Code" },
+  claudeweb: { key: "common.provider.claudeweb", fallback: "Claude.ai" },
   cline: { key: "common.provider.cline", fallback: "Cline" },
   codebuddy: { key: "common.provider.codebuddy", fallback: "CodeBuddy Code" },
   codex: { key: "common.provider.codex", fallback: "Codex CLI" },
@@ -73,6 +74,13 @@ const PROVIDER_SESSION_CAPABILITIES: Record<ProviderId, ProviderSessionCapabilit
     supportsResumeCommand: true,
     supportsSessionDeletion: true,
     supportsArchiveCreation: true,
+  },
+  claudeweb: {
+    supportsConversationBreakdown: false,
+    supportsNativeRename: false,
+    supportsResumeCommand: false,
+    supportsSessionDeletion: false,
+    supportsArchiveCreation: false,
   },
   cline: {
     supportsConversationBreakdown: false,
@@ -250,6 +258,7 @@ export function getProviderId(provider?: ProviderId | string): ProviderId {
     case "aider":
     case "amazonq":
     case "antigravity":
+    case "claudeweb":
     case "cline":
     case "codebuddy":
     case "codex":
@@ -410,6 +419,7 @@ export function supportsArchiveCreation(provider?: ProviderId | string): boolean
 
 export const PROVIDER_BADGE_STYLES: Record<ProviderId, string> = {
   claude: "bg-amber-500/15 text-amber-700 dark:text-amber-300",
+  claudeweb: "bg-rose-700/15 text-rose-800 dark:text-rose-300",
   codebuddy: "bg-sky-500/15 text-sky-600 dark:text-sky-400",
   codex: "bg-green-500/15 text-green-600 dark:text-green-400",
   continue: "bg-lime-500/15 text-lime-700 dark:text-lime-300",

@@ -4,6 +4,8 @@ pub mod aider;
 pub mod amazon_q;
 pub mod antigravity;
 pub mod claude;
+/// Claude.ai official web export (`~/.claude-web/conversations.json`).
+pub mod claudeweb;
 pub mod cline;
 pub mod codebuddy;
 pub mod codex;
@@ -39,6 +41,10 @@ pub enum ProviderId {
     /// Amazon Q Developer CLI (`amazon-q/data.sqlite3`).
     AmazonQ,
     Claude,
+    /// Claude.ai official web export (`~/.claude-web/conversations.json`).
+    /// Distinct from Claude Code: web chats have no folder attribution and
+    /// come as a one-time account-data snapshot.
+    ClaudeWeb,
     Cline,
     Codebuddy,
     Codex,
@@ -85,6 +91,7 @@ impl ProviderId {
             Self::Aider => "aider",
             Self::AmazonQ => "amazonq",
             Self::Claude => "claude",
+            Self::ClaudeWeb => "claudeweb",
             Self::Cline => "cline",
             Self::Codebuddy => "codebuddy",
             Self::Codex => "codex",
@@ -116,6 +123,7 @@ impl ProviderId {
             "aider" => Some(Self::Aider),
             "amazonq" => Some(Self::AmazonQ),
             "claude" => Some(Self::Claude),
+            "claudeweb" => Some(Self::ClaudeWeb),
             "cline" => Some(Self::Cline),
             "codebuddy" => Some(Self::Codebuddy),
             "codex" => Some(Self::Codex),
@@ -148,6 +156,7 @@ impl ProviderId {
             Self::Aider => "Aider",
             Self::AmazonQ => "Amazon Q CLI",
             Self::Claude => "Claude Code",
+            Self::ClaudeWeb => "Claude.ai",
             Self::Cline => "Cline",
             Self::Codebuddy => "CodeBuddy Code",
             Self::Codex => "Codex CLI",
@@ -189,6 +198,9 @@ pub fn detect_providers() -> Vec<ProviderInfo> {
     let mut providers = Vec::new();
 
     if let Some(info) = claude::detect() {
+        providers.push(info);
+    }
+    if let Some(info) = claudeweb::detect() {
         providers.push(info);
     }
     if let Some(info) = codex::detect() {

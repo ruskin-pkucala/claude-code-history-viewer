@@ -57,6 +57,7 @@ pub async fn scan_all_projects(
             "openhands".to_string(),
             "trae".to_string(),
             "zcode".to_string(),
+            "claudeweb".to_string(),
         ]
     });
 
@@ -143,6 +144,7 @@ pub async fn scan_all_projects(
         ("llm", providers::llm::scan_projects),
         ("copilot", providers::copilot::scan_projects),
         ("zcode", providers::zcode::scan_projects),
+        ("claudeweb", providers::claudeweb::scan_projects),
     ];
 
     // Spawn every enabled scanner up front so they run concurrently on the
@@ -334,6 +336,7 @@ pub async fn load_provider_sessions(
         "openhands" => providers::openhands::load_sessions(&project_path, exclude),
         "trae" => providers::trae::load_sessions(&project_path, exclude),
         "zcode" => providers::zcode::load_sessions(&project_path, exclude),
+        "claudeweb" => providers::claudeweb::load_sessions(&project_path, exclude),
         _ => Err(format!("Unknown provider: {provider}")),
     }
 }
@@ -380,6 +383,7 @@ pub async fn load_provider_messages(
         "openhands" => providers::openhands::load_messages(&session_path)?,
         "trae" => providers::trae::load_messages(&session_path)?,
         "zcode" => providers::zcode::load_messages(&session_path)?,
+        "claudeweb" => providers::claudeweb::load_messages(&session_path)?,
         _ => return Err(format!("Unknown provider: {provider}")),
     };
 
@@ -432,6 +436,7 @@ pub async fn search_all_providers(
             "openhands".to_string(),
             "trae".to_string(),
             "zcode".to_string(),
+            "claudeweb".to_string(),
         ]
     });
 
@@ -729,6 +734,16 @@ pub async fn search_all_providers(
             Ok(results) => all_results.extend(results),
             Err(e) => {
                 log::warn!("ZCode search failed: {e}");
+            }
+        }
+    }
+
+    // Claude.ai web export
+    if providers_to_search.iter().any(|p| p == "claudeweb") {
+        match providers::claudeweb::search(&query, max_results) {
+            Ok(results) => all_results.extend(results),
+            Err(e) => {
+                log::warn!("ClaudeWeb search failed: {e}");
             }
         }
     }
