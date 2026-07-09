@@ -5,8 +5,8 @@
  * 직접 수정하지 마세요.
  *
  * 생성 명령: pnpm run generate:i18n-types
- * 생성 시간: 2026-07-09T19:02:38.731Z
- * 총 키 개수: 1825
+ * 생성 시간: 2026-07-09T19:32:42.773Z
+ * 총 키 개수: 1835
  * Namespace 수: 11
  */
 
@@ -413,7 +413,7 @@ export type AnalyticsKeys =
   | 'analytics.weeklyActivity';
 
 /**
- * session namespace의 번역 키 (217개)
+ * session namespace의 번역 키 (227개)
  * 파일: locales/{lang}/session.json
  */
 export type SessionKeys =
@@ -521,6 +521,16 @@ export type SessionKeys =
   | 'session.copyResumeCommand'
   | 'session.copySessionId'
   | 'session.count'
+  | 'session.dailyReport.description'
+  | 'session.dailyReport.emptyDescription'
+  | 'session.dailyReport.emptyTitle'
+  | 'session.dailyReport.listAriaLabel'
+  | 'session.dailyReport.listSubtitle'
+  | 'session.dailyReport.listTitle'
+  | 'session.dailyReport.loadErrorTitle'
+  | 'session.dailyReport.loading'
+  | 'session.dailyReport.navLabel'
+  | 'session.dailyReport.title'
   | 'session.deleteConfirm'
   | 'session.deleteError'
   | 'session.deleteSession'
@@ -2886,6 +2896,16 @@ export type TranslationKey =
   | 'session.copyResumeCommand'
   | 'session.copySessionId'
   | 'session.count'
+  | 'session.dailyReport.description'
+  | 'session.dailyReport.emptyDescription'
+  | 'session.dailyReport.emptyTitle'
+  | 'session.dailyReport.listAriaLabel'
+  | 'session.dailyReport.listSubtitle'
+  | 'session.dailyReport.listTitle'
+  | 'session.dailyReport.loadErrorTitle'
+  | 'session.dailyReport.loading'
+  | 'session.dailyReport.navLabel'
+  | 'session.dailyReport.title'
   | 'session.deleteConfirm'
   | 'session.deleteError'
   | 'session.deleteSession'

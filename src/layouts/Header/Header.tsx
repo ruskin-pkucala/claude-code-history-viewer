@@ -10,6 +10,7 @@ import {
   Columns,
   Search,
   Archive,
+  CalendarDays,
 } from "lucide-react";
 
 import { TooltipButton } from "@/shared/TooltipButton";
@@ -295,6 +296,20 @@ export const Header = ({ analyticsActions, analyticsComputed, updater }: HeaderP
                 analyticsActions.switchToMessages();
               } else {
                 analyticsActions.switchToArchive();
+              }
+            }}
+          />
+
+          {/* Daily Reports — global view, no project dependency */}
+          <NavButton
+            icon={CalendarDays}
+            label={t("session.dailyReport.navLabel")}
+            isActive={computed.isDailyReportsView}
+            onClick={() => {
+              if (computed.isDailyReportsView) {
+                analyticsActions.switchToMessages();
+              } else {
+                analyticsActions.switchToDailyReports();
               }
             }}
           />

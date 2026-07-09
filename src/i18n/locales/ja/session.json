@@ -215,5 +215,15 @@
   "sessionPicker.title": "セッションを選択",
   "sessionPicker.subtitle": "「{{value}}」に一致するセッションが{{count}}件",
   "sessionPicker.empty": "一致するセッションがありません",
-  "sessionPicker.cancelled": "起動時のセッションヒントをキャンセルしました"
+  "sessionPicker.cancelled": "起動時のセッションヒントをキャンセルしました",
+  "session.dailyReport.title": "デイリーレポート",
+  "session.dailyReport.description": "Hermes スケジューラが生成した日次作業サマリー",
+  "session.dailyReport.navLabel": "レポート",
+  "session.dailyReport.listTitle": "レポート",
+  "session.dailyReport.listSubtitle": "{{count}}件のレポート",
+  "session.dailyReport.listAriaLabel": "デイリーレポート一覧",
+  "session.dailyReport.loading": "レポートを読み込み中…",
+  "session.dailyReport.emptyTitle": "デイリーレポートはまだありません",
+  "session.dailyReport.emptyDescription": "スケジュールジョブがレポートを生成するとここに表示されます。後で再度確認するか、下記のレポートディレクトリを確認してください。",
+  "session.dailyReport.loadErrorTitle": "レポートの読み込みに失敗しました"
 }

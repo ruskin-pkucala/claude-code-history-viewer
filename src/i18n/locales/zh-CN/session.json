@@ -215,5 +215,15 @@
   "sessionPicker.title": "选择会话",
   "sessionPicker.subtitle": "{{count}} 个会话匹配 \"{{value}}\"",
   "sessionPicker.empty": "没有匹配的会话",
-  "sessionPicker.cancelled": "启动会话提示已取消"
+  "sessionPicker.cancelled": "启动会话提示已取消",
+  "session.dailyReport.title": "每日日报",
+  "session.dailyReport.description": "由 Hermes 定时任务生成的每日工作综述",
+  "session.dailyReport.navLabel": "日报",
+  "session.dailyReport.listTitle": "日报列表",
+  "session.dailyReport.listSubtitle": "{{count}} 篇日报",
+  "session.dailyReport.listAriaLabel": "每日日报列表",
+  "session.dailyReport.loading": "正在加载日报…",
+  "session.dailyReport.emptyTitle": "尚未生成每日日报",
+  "session.dailyReport.emptyDescription": "定时任务生成日报后会显示在此处。请稍后再来，或检查下方的日报目录。",
+  "session.dailyReport.loadErrorTitle": "日报加载失败"
 }

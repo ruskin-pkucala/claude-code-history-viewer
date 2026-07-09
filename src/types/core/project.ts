@@ -86,6 +86,9 @@ export interface UserSettings {
   customClaudePaths?: CustomClaudePath[];
   /** WSL integration settings (Windows only) */
   wsl?: WslSettings;
+  /** Absolute path to the daily-report directory scanned by the Daily Reports view.
+   *  When unset, the viewer falls back to the platform default. */
+  dailyReportDir?: string;
 }
 
 // ============================================================================

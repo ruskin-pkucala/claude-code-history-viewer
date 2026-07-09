@@ -10,6 +10,7 @@ import {
   Coins,
   Settings,
   Archive,
+  CalendarDays,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { LoadingSpinner } from "@/components/ui/loading";
@@ -25,6 +26,7 @@ import { SimpleUpdateManager } from "@/components/SimpleUpdateManager";
 import { SettingsManager } from "@/components/SettingsManager";
 import { SessionBoard } from "@/components/SessionBoard/SessionBoard";
 import { ArchiveManager } from "@/components/ArchiveManager";
+import { DailyReportViewer } from "@/components/DailyReportViewer";
 import { BottomTabBar } from "@/components/mobile/BottomTabBar";
 import { MobileNavigatorSheet } from "@/components/mobile/MobileNavigatorSheet";
 import { Header } from "@/layouts/Header/Header";
@@ -363,6 +365,7 @@ export const AppLayout: React.FC<AppLayoutProps> = (props) => {
               computed.isSettingsView ||
               computed.isBoardView ||
               computed.isArchiveView ||
+              computed.isDailyReportsView ||
               (isViewingGlobalStats && !computed.isSettingsView)) && (
               <div className="px-4 py-3 md:px-6 md:py-4 border-b border-border/50 bg-card/50">
                 <div className="flex items-center gap-3">
@@ -379,6 +382,8 @@ export const AppLayout: React.FC<AppLayoutProps> = (props) => {
                       <FileEdit className="w-5 h-5 text-accent" />
                     ) : computed.isBoardView ? (
                       <MessageSquare className="w-5 h-5 text-accent" />
+                    ) : computed.isDailyReportsView ? (
+                      <CalendarDays className="w-5 h-5 text-accent" />
                     ) : (
                       <Coins className="w-5 h-5 text-accent" />
                     )}
@@ -397,7 +402,9 @@ export const AppLayout: React.FC<AppLayoutProps> = (props) => {
                               ? t("recentEdits.title")
                               : computed.isBoardView
                                 ? t("session.board.title")
-                                : t("messages.tokenStats.title")}
+                                : computed.isDailyReportsView
+                                  ? t("session.dailyReport.title")
+                                  : t("messages.tokenStats.title")}
                     </h2>
                     <p className="text-xs text-muted-foreground">
                       {isViewingGlobalStats
@@ -413,7 +420,9 @@ export const AppLayout: React.FC<AppLayoutProps> = (props) => {
                                   "session.board.description",
                                   "Comparative overview of different sessions"
                                 )
-                              : selectedSession?.summary ||
+                              : computed.isDailyReportsView
+                                ? t("session.dailyReport.description")
+                                : selectedSession?.summary ||
                                 t("session.summaryNotFound")}
                     </p>
                   </div>
@@ -473,7 +482,9 @@ export const AppLayout: React.FC<AppLayoutProps> = (props) => {
 
             {/* Content */}
             <div className="flex-1 overflow-hidden">
-              {computed.isArchiveView ? (
+              {computed.isDailyReportsView ? (
+                <DailyReportViewer />
+              ) : computed.isArchiveView ? (
                 <div className="h-full flex flex-col p-3 md:p-6">
                   <ArchiveManager
                     className="flex-1 min-h-0"

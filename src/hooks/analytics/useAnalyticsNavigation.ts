@@ -54,6 +54,11 @@ export function useAnalyticsNavigation() {
     }
   }, [setAnalyticsCurrentView, clearAnalyticsErrors]);
 
+  const switchToDailyReports = useCallback(() => {
+    setAnalyticsCurrentView("dailyReports");
+    clearAnalyticsErrors();
+  }, [setAnalyticsCurrentView, clearAnalyticsErrors]);
+
   const switchToTokenStats = useCallback(async () => {
     const project = useAppStore.getState().selectedProject;
     if (!project) {
@@ -459,6 +464,7 @@ export function useAnalyticsNavigation() {
     switchToSettings,
     switchToBoard,
     switchToArchive,
+    switchToDailyReports,
     setStatsMode,
     setMetricMode,
     refreshAnalytics,

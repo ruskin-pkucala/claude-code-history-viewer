@@ -215,5 +215,15 @@
   "sessionPicker.title": "選擇工作階段",
   "sessionPicker.subtitle": "{{count}} 個工作階段符合 \"{{value}}\"",
   "sessionPicker.empty": "沒有符合的工作階段",
-  "sessionPicker.cancelled": "啟動時的工作階段提示已取消"
+  "sessionPicker.cancelled": "啟動時的工作階段提示已取消",
+  "session.dailyReport.title": "每日日報",
+  "session.dailyReport.description": "由 Hermes 排程任務產生的每日工作摘要",
+  "session.dailyReport.navLabel": "日報",
+  "session.dailyReport.listTitle": "日報列表",
+  "session.dailyReport.listSubtitle": "{{count}} 篇日報",
+  "session.dailyReport.listAriaLabel": "每日日報列表",
+  "session.dailyReport.loading": "正在載入日報…",
+  "session.dailyReport.emptyTitle": "尚未產生每日日報",
+  "session.dailyReport.emptyDescription": "排程任務產生日報後會顯示在此處。請稍後再查看，或檢查下方的日報目錄。",
+  "session.dailyReport.loadErrorTitle": "日報載入失敗"
 }
