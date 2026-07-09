@@ -57,8 +57,8 @@ use crate::commands::{
         search_all_providers,
     },
     project::{
-        detect_claude_config_dir, get_claude_folder_path, get_git_log, scan_projects,
-        validate_claude_folder, validate_custom_claude_dir,
+        detect_claude_config_dir, get_cleanup_period_days, get_claude_folder_path, get_git_log,
+        scan_projects, validate_claude_folder, validate_custom_claude_dir,
     },
     session::{
         delete_session, get_recent_edits, get_session_message_count, get_session_subagents,
@@ -188,6 +188,7 @@ fn run_tauri() {
         .invoke_handler(tauri::generate_handler![
             crate::cli::get_startup_session_hint,
             get_claude_folder_path,
+            get_cleanup_period_days,
             validate_claude_folder,
             validate_custom_claude_dir,
             detect_claude_config_dir,

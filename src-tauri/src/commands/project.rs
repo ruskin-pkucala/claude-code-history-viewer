@@ -84,6 +84,35 @@ pub async fn get_claude_folder_path() -> Result<String, String> {
     Ok(claude_path.to_string_lossy().to_string())
 }
 
+/// Read `cleanupPeriodDays` from Claude Code's settings.json.
+/// Returns the configured value, or 30 (Claude Code's default) if not set.
+#[tauri::command]
+pub async fn get_cleanup_period_days() -> Result<u64, String> {
+    let home_dir =
+        dirs::home_dir().ok_or("HOME_DIRECTORY_NOT_FOUND:Could not determine home directory")?;
+    let settings_path = home_dir.join(".claude").join("settings.json");
+
+    if !settings_path.exists() {
+        return Ok(30); // Claude Code default
+    }
+
+    match fs::read_to_string(&settings_path) {
+        Ok(content) => {
+            match serde_json::from_str::<serde_json::Value>(&content) {
+                Ok(val) => {
+                    let days = val
+                        .get("cleanupPeriodDays")
+                        .and_then(|v| v.as_u64())
+                        .unwrap_or(30);
+                    Ok(days)
+                }
+                Err(_) => Ok(30), // Malformed settings, assume default
+            }
+        }
+        Err(_) => Ok(30), // Can't read, assume default
+    }
+}
+
 #[tauri::command]
 pub async fn validate_claude_folder(path: String) -> Result<bool, String> {
     let path_buf = PathBuf::from(&path);

@@ -7,6 +7,7 @@ import { useUpdater } from "./hooks/useUpdater";
 import { useResizablePanel } from "./hooks/useResizablePanel";
 import { useAppKeyboard } from "./hooks/useAppKeyboard";
 import { useAppInitialization } from "./hooks/useAppInitialization";
+import { useCleanupPeriodWarning } from "./hooks/useCleanupPeriodWarning";
 import { useLiveStatusMessage } from "./hooks/useLiveStatusMessage";
 import { useExternalLinks } from "./hooks/useExternalLinks";
 import { usePlatform } from "@/contexts/platform";
@@ -88,6 +89,7 @@ function App() {
   useAppKeyboard();
   useExternalLinks();
   useAppInitialization({ isMessagesView: computed.isMessagesView });
+  useCleanupPeriodWarning();
 
   const liveStatusMessage = useLiveStatusMessage({
     isChecking: updater.state.isChecking,
