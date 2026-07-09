@@ -102,7 +102,7 @@ pub async fn get_cleanup_period_days() -> Result<u64, String> {
                 Ok(val) => {
                     let days = val
                         .get("cleanupPeriodDays")
-                        .and_then(|v| v.as_u64())
+                        .and_then(serde_json::Value::as_u64)
                         .unwrap_or(30);
                     Ok(days)
                 }

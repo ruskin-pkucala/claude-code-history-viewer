@@ -485,10 +485,7 @@ fn extract_session_title(stats: &SessionTokenStats, messages: &[ClaudeMessage]) 
             // follows. If stripping eats the whole text, skip to the next user
             // message instead of showing a bare tag as the title.
             let cleaned = strip_leading_event_tags(&text);
-            let collapsed: String = cleaned
-                .split_whitespace()
-                .collect::<Vec<_>>()
-                .join(" ");
+            let collapsed: String = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
             if collapsed.is_empty() {
                 continue;
             }
@@ -522,7 +519,10 @@ fn strip_leading_event_tags(input: &str) -> String {
         };
         let (rest, consumed_tag) = if let Some(close) = after_open.find("</") {
             // Paired: drop through the closing tag too.
-            let after_pair = after_open[close..].find('>').map(|i| &after_open[close + i + 1..]).unwrap_or("");
+            let after_pair = after_open[close..]
+                .find('>')
+                .map(|i| &after_open[close + i + 1..])
+                .unwrap_or("");
             (after_pair, true)
         } else {
             // Lone opening tag with no closing pair; drop just it.
@@ -739,7 +739,7 @@ mod tests {
         }
     }
 
-    /// Build a SessionTokenStats with no summary, so extract_session_title
+    /// Build a `SessionTokenStats` with no summary, so `extract_session_title`
     /// exercises its fallback to user-message text.
     fn no_summary_stats(last_message_time: &str) -> SessionTokenStats {
         SessionTokenStats {
