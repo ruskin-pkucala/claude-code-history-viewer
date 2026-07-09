@@ -479,7 +479,16 @@ fn extract_session_title(stats: &SessionTokenStats, messages: &[ClaudeMessage]) 
             continue;
         }
         if let Some(text) = first_text_of_message(msg) {
-            let collapsed: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
+            // Strip leading IDE/command event tags (e.g. <ide_opened_file>...,
+            // <command-name>, <local-command-stdout>) so a session whose first
+            // user turn is just an editor event surfaces the real prompt that
+            // follows. If stripping eats the whole text, skip to the next user
+            // message instead of showing a bare tag as the title.
+            let cleaned = strip_leading_event_tags(&text);
+            let collapsed: String = cleaned
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ");
             if collapsed.is_empty() {
                 continue;
             }
@@ -493,6 +502,38 @@ fn extract_session_title(stats: &SessionTokenStats, messages: &[ClaudeMessage]) 
         }
     }
     "(无标题)".to_string()
+}
+
+/// Remove leading IDE/command event markup from a user message so it does not
+/// become the session title. Claude Code wraps editor events as
+/// `<ide_opened_file>…</ide_opened_file>` and slash/command events as
+/// `<command-name>…</command-name>` etc. We peel these off the front until the
+/// remaining text starts with real content or is exhausted.
+fn strip_leading_event_tags(input: &str) -> String {
+    let mut s = input.trim_start();
+    loop {
+        if !s.starts_with('<') {
+            break;
+        }
+        // Match `<tag ...>...</tag>` (paired) or a lone `<tag ...>` fragment.
+        let after_open = match s.find('>') {
+            Some(idx) => &s[idx + 1..],
+            None => break, // malformed '<' with no close — leave as-is
+        };
+        let (rest, consumed_tag) = if let Some(close) = after_open.find("</") {
+            // Paired: drop through the closing tag too.
+            let after_pair = after_open[close..].find('>').map(|i| &after_open[close + i + 1..]).unwrap_or("");
+            (after_pair, true)
+        } else {
+            // Lone opening tag with no closing pair; drop just it.
+            (after_open, true)
+        };
+        if !consumed_tag {
+            break;
+        }
+        s = rest.trim_start();
+    }
+    s.to_string()
 }
 
 /// Pull the first textual fragment out of a message content value.
@@ -698,6 +739,26 @@ mod tests {
         }
     }
 
+    /// Build a SessionTokenStats with no summary, so extract_session_title
+    /// exercises its fallback to user-message text.
+    fn no_summary_stats(last_message_time: &str) -> SessionTokenStats {
+        SessionTokenStats {
+            session_id: "s".into(),
+            project_name: "p".into(),
+            total_input_tokens: 0,
+            total_output_tokens: 0,
+            total_cache_creation_tokens: 0,
+            total_cache_read_tokens: 0,
+            total_reasoning_tokens: 0,
+            total_tokens: 0,
+            message_count: 1,
+            first_message_time: last_message_time.into(),
+            last_message_time: last_message_time.into(),
+            summary: None,
+            most_used_tools: vec![],
+        }
+    }
+
     #[test]
     fn resolves_explicit_iso_date() {
         assert_eq!(
@@ -773,6 +834,35 @@ mod tests {
         };
         let title = extract_session_title(&stats_no_summary, &[user_msg]);
         assert!(title.contains("修复时间戳排序"));
+    }
+
+    #[test]
+    fn title_strips_leading_ide_event_tag() {
+        // First user turn is an editor event; the real prompt follows it.
+        let mut user_msg = msg("2026-07-09T10:00:00Z", "user", None);
+        user_msg.content = Some(serde_json::Value::String(
+            "<ide_opened_file>The user opened the file src/App.tsx</ide_opened_file>\n请帮我加一个导出按钮".into(),
+        ));
+        let stats = no_summary_stats("2026-07-09T10:00:00Z");
+        let title = extract_session_title(&stats, &[user_msg]);
+        assert!(title.contains("导出按钮"), "got: {title}");
+        assert!(!title.contains("ide_opened_file"), "tag leaked: {title}");
+        assert!(!title.contains("App.tsx"), "event payload leaked: {title}");
+    }
+
+    #[test]
+    fn title_skips_pure_event_message_to_next_user() {
+        // First user turn is only an event tag with no real text → should skip
+        // to the next user message rather than show the bare tag.
+        let mut event_only = msg("2026-07-09T10:00:00Z", "user", None);
+        event_only.content = Some(serde_json::Value::String(
+            "<command-name>/init</command-name>".into(),
+        ));
+        let mut real_msg = msg("2026-07-09T10:05:00Z", "user", None);
+        real_msg.content = Some(serde_json::Value::String("分析这个代码库".into()));
+        let stats = no_summary_stats("2026-07-09T10:05:00Z");
+        let title = extract_session_title(&stats, &[event_only, real_msg]);
+        assert!(title.contains("分析这个代码库"), "got: {title}");
     }
 
     #[test]
