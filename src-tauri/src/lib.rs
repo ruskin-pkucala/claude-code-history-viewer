@@ -2,6 +2,7 @@ pub mod cli;
 pub mod cli_args;
 pub mod commands;
 pub mod export;
+pub mod export_daily;
 pub mod models;
 pub mod providers;
 pub mod utils;
@@ -57,7 +58,7 @@ use crate::commands::{
         search_all_providers,
     },
     project::{
-        detect_claude_config_dir, get_cleanup_period_days, get_claude_folder_path, get_git_log,
+        detect_claude_config_dir, get_claude_folder_path, get_cleanup_period_days, get_git_log,
         scan_projects, validate_claude_folder, validate_custom_claude_dir,
     },
     session::{
@@ -86,11 +87,21 @@ pub fn run() {
     // with no display.
     {
         let args: Vec<String> = std::env::args().collect();
-        if args
+        let has_export = args
             .iter()
-            .any(|a| a == "--export" || a.starts_with("--export="))
-        {
+            .any(|a| a == "--export" || a.starts_with("--export="));
+        let has_export_daily = export_daily::has_export_daily_flag(&args);
+        // --export (single session) and --export-daily (day aggregate) are
+        // mutually exclusive — both being present is almost certainly a typo.
+        if has_export && has_export_daily {
+            eprintln!("--export and --export-daily are mutually exclusive");
+            std::process::exit(2);
+        }
+        if has_export {
             std::process::exit(export::run_export(&args));
+        }
+        if has_export_daily {
+            std::process::exit(export_daily::run_export_daily(&args));
         }
     }
 

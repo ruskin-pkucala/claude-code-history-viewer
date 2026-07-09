@@ -31,8 +31,10 @@ enum StatsProvider {
     Zcode,
 }
 
+// pub(crate): export_daily reuses build_session_token_stats_from_messages which
+// takes a StatsMode; the daily report always uses BillingTotal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum StatsMode {
+pub(crate) enum StatsMode {
     BillingTotal,
     ConversationOnly,
 }
@@ -1511,7 +1513,7 @@ fn extract_token_usage(message: &ClaudeMessage) -> TokenUsage {
 /// Owned `String` keys keep the helper streaming-friendly: callers don't
 /// need to buffer their parsed entries to satisfy borrow lifetimes.
 #[inline]
-fn dedup_token_totals(
+pub(crate) fn dedup_token_totals(
     seen: &mut HashSet<String>,
     session_id: &str,
     message_id: Option<&str>,
@@ -2005,7 +2007,7 @@ fn load_provider_messages_for_stats(
 }
 
 /// Build session token stats from normalized provider messages.
-fn build_session_token_stats_from_messages(
+pub(crate) fn build_session_token_stats_from_messages(
     session_id: String,
     project_name: String,
     summary: Option<String>,
