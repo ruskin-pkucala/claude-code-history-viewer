@@ -90,3 +90,12 @@ PLAN.md
 
 # 本地工作笔记
 .planning/
+
+# 临时工具产物(不入版本库)
+.playwright-mcp/
+.impeccable/
+
+# 一次性数据修复 / debug 脚本(本地用完即弃)
+scripts/fix_cwd.py
+scripts/fix_codex_*.py
+scripts/debug_codex.py
