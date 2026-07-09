@@ -46,6 +46,7 @@ use crate::commands::{
         get_settings_by_scope, read_text_file, save_mcp_servers, save_screenshot, save_settings,
         write_text_file,
     },
+    daily_report::{list_daily_reports, read_daily_report},
     feedback::{get_system_info, open_github_issues, send_feedback},
     mcp_presets::{delete_mcp_preset, get_mcp_preset, load_mcp_presets, save_mcp_preset},
     metadata::{
@@ -289,6 +290,9 @@ fn run_tauri() {
             load_antigravity_state,
             get_antigravity_session,
             get_antigravity_project_summary,
+            // Daily report viewer commands
+            list_daily_reports,
+            read_daily_report,
             // Updater fallback
             force_quit_and_relaunch
         ])
