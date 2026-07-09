@@ -197,10 +197,15 @@ export const SessionList: React.FC<SessionListProps> = ({
   const filteredAndSortedSessions = useMemo(() => {
     let result = [...sessions];
 
-    // Sort
+    // Sort by real conversation time (last_message_time), falling back to
+    // file mtime when content timestamp is missing/invalid. Sorting on mtime
+    // alone breaks when JSONL files are migrated/edited (mtime refreshes and
+    // every session collapses to "just now"). last_message_time comes from
+    // the parsed content timestamp; mtime is only the cache/last-resort signal.
     result.sort((a, b) => {
-      const dateA = new Date(a.last_modified).getTime();
-      const dateB = new Date(b.last_modified).getTime();
+      const sortKey = (s: ClaudeSession) => s.last_message_time || s.last_modified;
+      const dateA = new Date(sortKey(a)).getTime();
+      const dateB = new Date(sortKey(b)).getTime();
       return sessionSortOrder === 'newest' ? dateB - dateA : dateA - dateB;
     });
 
