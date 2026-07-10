@@ -91,8 +91,9 @@ describe('Tauri Configuration Tests', () => {
       expect(config.build.beforeDevCommand).toBeTruthy();
       expect(config.build.beforeBuildCommand).toBeTruthy();
 
-      // Should reference dev/development workflow
-      expect(config.build.beforeDevCommand.toLowerCase()).toMatch(/dev|development/);
+      // Should reference a dev workflow: either a script name containing
+      // dev/development, or a direct invocation of a dev server tool like `vite`.
+      expect(config.build.beforeDevCommand.toLowerCase()).toMatch(/dev|development|vite/);
 
       // Should reference build workflow
       expect(config.build.beforeBuildCommand.toLowerCase()).toMatch(/build/);
