@@ -43,6 +43,7 @@ describe("providers utils", () => {
       "amazonq",
       "antigravity",
       "claude",
+      "claudeweb",
       "cline",
       "codebuddy",
       "codex",
