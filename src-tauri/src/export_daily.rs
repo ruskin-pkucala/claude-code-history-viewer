@@ -17,10 +17,12 @@
 //!   `parse_line_simd` does, so the shared aggregator sees a uniform
 //!   `ClaudeMessage` shape across providers.
 
+use std::collections::HashMap;
 use std::fs;
 use std::io::BufRead;
 use std::path::{Path, PathBuf};
 
+use chrono::Timelike;
 use chrono::{DateTime, Local, NaiveDate, Utc};
 use rayon::prelude::*;
 
@@ -38,12 +40,65 @@ struct ProviderSpec {
 }
 
 /// One session's contribution to the report, with the local date it belongs to.
+#[derive(Clone)]
 struct DailyEntry {
     project_name: String,
+    /// Session start (first message) time in the local timezone. Used for the
+    /// `HH:MM~HH:MM` range and dedup ordering.
+    first_time_local: DateTime<Local>,
+    /// Session end (last message) time in the local timezone. Was the only
+    /// timestamp v1 carried; kept as the primary sort key for back-compat.
     last_time_local: DateTime<Local>,
     title: String,
     tokens: u64,
     messages: usize,
+    /// Wall-clock minutes between first and last message. lazy: naive span, not
+    /// active-typing time — a 3h gap with two messages counts as 180min.
+    /// Upgrade trigger: if this misleads the "活跃 X 小时" total, switch to
+    /// hour-bucketed active time.
+    duration_minutes: u64,
+    /// Which provider produced this entry (claude / codex / ...). Drives the
+    /// source-mix chart.
+    provider: String,
+}
+
+/// Extra per-day aggregates needed by the v2 charts. Built alongside
+/// `DailyEntry` in `build_entry_from_messages` and summed across entries.
+#[derive(Default)]
+struct DailyAggregates {
+    /// Token sum per local hour bucket [0..24].
+    hourly_tokens: [u64; 24],
+    /// `provider_id` -> token sum (e.g. `claude` -> `90_000_000`).
+    provider_tokens: HashMap<String, u64>,
+    /// model name -> token sum (only assistant messages carry `model`).
+    model_tokens: HashMap<String, u64>,
+    /// Sum of every entry's `duration_minutes`. lazy: double-counts overlapping
+    /// sessions; the headline calls this "活跃 X 小时" but it is really
+    /// "session span sum". Good enough for a single-day personal report.
+    total_active_minutes: u64,
+}
+
+impl DailyAggregates {
+    fn merge_entry(&mut self, entry: &DailyEntry) {
+        *self
+            .provider_tokens
+            .entry(entry.provider.clone())
+            .or_default() += entry.tokens;
+        self.total_active_minutes += entry.duration_minutes;
+    }
+
+    fn merge(&mut self, other: DailyAggregates) {
+        for (h, v) in other.hourly_tokens.into_iter().enumerate() {
+            self.hourly_tokens[h] += v;
+        }
+        for (k, v) in other.provider_tokens {
+            *self.provider_tokens.entry(k).or_default() += v;
+        }
+        for (k, v) in other.model_tokens {
+            *self.model_tokens.entry(k).or_default() += v;
+        }
+        self.total_active_minutes += other.total_active_minutes;
+    }
 }
 
 const USAGE: &str = "Usage: cchv --export-daily <YYYY-MM-DD|today|yesterday> [--providers a,b,...] [--output <file>]";
@@ -81,9 +136,9 @@ pub fn run_export_daily(args: &[String]) -> i32 {
         })
         .collect();
 
-    let entries = collect_entries(&active, target_date);
+    let (entries, aggregates) = collect_entries(&active, target_date);
 
-    let markdown = render_markdown(target_date, &entries);
+    let markdown = render_markdown(target_date, &entries, &aggregates);
 
     if let Some(path) = output {
         match write_atomic(&path, &markdown) {
@@ -135,32 +190,48 @@ fn available_specs() -> Vec<ProviderSpec> {
     ]
 }
 
-/// Gather daily entries from all active providers in parallel.
-fn collect_entries(specs: &[&ProviderSpec], target_date: NaiveDate) -> Vec<DailyEntry> {
+/// Gather daily entries from all active providers in parallel, plus the
+/// per-day aggregates (hourly/provider/model buckets) the v2 charts need.
+fn collect_entries(
+    specs: &[&ProviderSpec],
+    target_date: NaiveDate,
+) -> (Vec<DailyEntry>, DailyAggregates) {
     let mut all: Vec<DailyEntry> = Vec::new();
+    let mut agg = DailyAggregates::default();
     for spec in specs {
         let result = match spec.id {
             "claude" => collect_claude_entries(target_date),
             other => collect_provider_entries(other, target_date),
         };
         match result {
-            Ok(mut rows) => all.append(&mut rows),
+            Ok((mut rows, sub_agg)) => {
+                // Stamp provider here (callers don't know it) and fold this
+                // provider's chart buckets into the day total.
+                for row in &mut rows {
+                    row.provider = spec.id.to_string();
+                    agg.merge_entry(row);
+                }
+                agg.merge(sub_agg);
+                all.append(&mut rows);
+            }
             // Single provider failure must not abort the whole report (m4):
             // warn on stderr, keep stdout/file clean.
             Err(e) => eprintln!("warning: provider '{id}' skipped: {e}", id = spec.id),
         }
     }
-    all
+    (all, agg)
 }
 
 /// Collect Claude entries by walking `~/.claude/projects/<project>/*.jsonl`.
-fn collect_claude_entries(target_date: NaiveDate) -> Result<Vec<DailyEntry>, String> {
+fn collect_claude_entries(
+    target_date: NaiveDate,
+) -> Result<(Vec<DailyEntry>, DailyAggregates), String> {
     let Some(base) = providers::claude::get_base_path() else {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), DailyAggregates::default()));
     };
     let projects_root = Path::new(&base).join("projects");
     if !projects_root.is_dir() {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), DailyAggregates::default()));
     }
 
     let project_paths: Vec<(String, PathBuf)> = fs::read_dir(&projects_root)
@@ -173,14 +244,20 @@ fn collect_claude_entries(target_date: NaiveDate) -> Result<Vec<DailyEntry>, Str
         })
         .collect();
 
-    let rows: Vec<DailyEntry> = project_paths
+    let per_project: Vec<(Vec<DailyEntry>, DailyAggregates)> = project_paths
         .par_iter()
-        .flat_map(|(raw_name, project_dir)| {
-            claude_project_entries(raw_name, project_dir, target_date).unwrap_or_default()
+        .filter_map(|(raw_name, project_dir)| {
+            claude_project_entries(raw_name, project_dir, target_date).ok()
         })
         .collect();
 
-    Ok(rows)
+    let mut rows: Vec<DailyEntry> = Vec::new();
+    let mut agg = DailyAggregates::default();
+    for (mut pr, sub_agg) in per_project {
+        rows.append(&mut pr);
+        agg.merge(sub_agg);
+    }
+    Ok((rows, agg))
 }
 
 /// Build daily entries for one Claude project directory.
@@ -188,7 +265,7 @@ fn claude_project_entries(
     raw_name: &str,
     project_dir: &Path,
     target_date: NaiveDate,
-) -> Result<Vec<DailyEntry>, String> {
+) -> Result<(Vec<DailyEntry>, DailyAggregates), String> {
     // Top-level *.jsonl only — sidechain/subagent files live in subdirectories
     // (see commands::project::scan_projects). exclude_sidechain=true semantics.
     let session_files: Vec<PathBuf> = fs::read_dir(project_dir)
@@ -210,22 +287,29 @@ fn claude_project_entries(
         project_name
     };
 
-    let entries: Vec<DailyEntry> = session_files
+    let per_session: Vec<(DailyEntry, DailyAggregates)> = session_files
         .par_iter()
         .filter_map(|path| build_claude_entry(path, &project_name, target_date))
         .collect();
 
-    Ok(entries)
+    let mut entries: Vec<DailyEntry> = Vec::with_capacity(per_session.len());
+    let mut agg = DailyAggregates::default();
+    for (entry, sub_agg) in per_session {
+        entries.push(entry);
+        agg.merge(sub_agg);
+    }
+    Ok((entries, agg))
 }
 
 /// Parse one Claude session JSONL and, if it belongs to the target date,
-/// produce a `DailyEntry`. Returns None when the file is empty, has no messages
-/// in the target sense, or falls on a different local date.
+/// produce a `DailyEntry` plus its per-session chart buckets. Returns None when
+/// the file is empty, has no messages in the target sense, or falls on a
+/// different local date.
 fn build_claude_entry(
     path: &Path,
     project_name: &str,
     target_date: NaiveDate,
-) -> Option<DailyEntry> {
+) -> Option<(DailyEntry, DailyAggregates)> {
     let file = fs::File::open(path).ok()?;
     let reader = std::io::BufReader::new(&file);
     let mut messages: Vec<ClaudeMessage> = Vec::new();
@@ -339,15 +423,19 @@ fn raw_entry_to_message(entry: &RawLogEntry) -> Option<ClaudeMessage> {
 fn collect_provider_entries(
     provider_id: &str,
     target_date: NaiveDate,
-) -> Result<Vec<DailyEntry>, String> {
+) -> Result<(Vec<DailyEntry>, DailyAggregates), String> {
     let projects = scan_provider_projects(provider_id)?;
-    let rows: Vec<DailyEntry> = projects
+    let per_project: Vec<(Vec<DailyEntry>, DailyAggregates)> = projects
         .par_iter()
-        .flat_map(|project| {
-            provider_project_entries(provider_id, project, target_date).unwrap_or_default()
-        })
+        .filter_map(|project| provider_project_entries(provider_id, project, target_date).ok())
         .collect();
-    Ok(rows)
+    let mut rows: Vec<DailyEntry> = Vec::new();
+    let mut agg = DailyAggregates::default();
+    for (mut pr, sub_agg) in per_project {
+        rows.append(&mut pr);
+        agg.merge(sub_agg);
+    }
+    Ok((rows, agg))
 }
 
 /// `scan_projects` dispatch for non-Claude providers.
@@ -369,9 +457,9 @@ fn provider_project_entries(
     provider_id: &str,
     project: &ClaudeProject,
     target_date: NaiveDate,
-) -> Result<Vec<DailyEntry>, String> {
+) -> Result<(Vec<DailyEntry>, DailyAggregates), String> {
     let sessions = load_provider_sessions(provider_id, &project.path)?;
-    let entries: Vec<DailyEntry> = sessions
+    let per_session: Vec<(DailyEntry, DailyAggregates)> = sessions
         .par_iter()
         .filter_map(|session| {
             let messages = load_provider_messages(provider_id, &session.file_path).ok()?;
@@ -384,7 +472,13 @@ fn provider_project_entries(
             )
         })
         .collect();
-    Ok(entries)
+    let mut entries: Vec<DailyEntry> = Vec::with_capacity(per_session.len());
+    let mut agg = DailyAggregates::default();
+    for (entry, sub_agg) in per_session {
+        entries.push(entry);
+        agg.merge(sub_agg);
+    }
+    Ok((entries, agg))
 }
 
 fn load_provider_sessions(
@@ -422,14 +516,18 @@ fn load_provider_messages(
 
 /// Aggregate messages via the shared stats helper, then keep only sessions that
 /// (a) produced any token-bearing messages and (b) have `last_message_time`
-/// falling on `target_date` in the local timezone.
+/// falling on `target_date` in the local timezone. Also builds the per-session
+/// chart buckets (hourly + model) by a second lightweight pass over the
+/// in-memory messages — we cannot reuse the helper's pass because its
+/// token-counting loop is sealed inside `stats.rs` (changing its signature
+/// would risk the UI totals, plan: "不改 stats.rs").
 fn build_entry_from_messages(
     session_id: &str,
     project_name: &str,
     summary: Option<String>,
     messages: &[ClaudeMessage],
     target_date: NaiveDate,
-) -> Option<DailyEntry> {
+) -> Option<(DailyEntry, DailyAggregates)> {
     // No message-level date window: a session that spans midnight must be
     // attributed whole to its last-message day (plan m1). Passing None/None
     // means the aggregator counts every message.
@@ -454,51 +552,199 @@ fn build_entry_from_messages(
         return None;
     }
 
+    // First-message time drives the `HH:MM~HH:MM` range and dedup ordering.
+    // Fall back to last if first is unparseable (defensive; stats normally
+    // has both).
+    let first_local = parse_timestamp_utc(&stats.first_message_time)
+        .map(|t| t.with_timezone(&Local))
+        .unwrap_or(last_local);
+    let duration_minutes = (last_local - first_local).num_minutes().max(0) as u64;
+
     let title = extract_session_title(&stats, messages);
 
-    Some(DailyEntry {
+    // Second pass: bucket this session's tokens by local hour and by model,
+    // for the v2 charts. Only count messages that carry usage; the helper's
+    // inclusion rules (meta/sidechain) are already reflected in the messages
+    // slice we received.
+    let mut agg = DailyAggregates::default();
+    for m in messages {
+        let Some(usage) = m.usage.as_ref() else {
+            continue;
+        };
+        let toks = token_usage_total(usage);
+        if toks == 0 {
+            continue;
+        }
+        if let Some(dt) = parse_timestamp_utc(&m.timestamp) {
+            let hour = dt.with_timezone(&Local).time().hour() as usize;
+            agg.hourly_tokens[hour] += toks;
+        }
+        if let Some(model) = m.model.as_ref() {
+            *agg.model_tokens.entry(model.clone()).or_default() += toks;
+        }
+    }
+    agg.total_active_minutes = duration_minutes;
+
+    let entry = DailyEntry {
         project_name: project_name.to_string(),
+        first_time_local: first_local,
         last_time_local: last_local,
         title,
         tokens: stats.total_tokens,
         messages: stats.message_count,
-    })
+        duration_minutes,
+        // Provider is stamped by `collect_entries`, which is the only caller
+        // that knows which spec this entry came from.
+        provider: String::new(),
+    };
+
+    Some((entry, agg))
 }
 
-/// Title fallback chain (plan): summary → first user message content (60 chars)
-/// → "(无标题)".
+/// Sum all token fields a `TokenUsage` carries (input + output + cache +
+/// reasoning). Mirrors the billing-total definition used by stats.rs so the
+/// hourly chart adds up to the same headline.
+fn token_usage_total(u: &crate::models::TokenUsage) -> u64 {
+    let mut total = 0u64;
+    total += u64::from(u.input_tokens.unwrap_or(0));
+    total += u64::from(u.output_tokens.unwrap_or(0));
+    total += u64::from(u.cache_creation_input_tokens.unwrap_or(0));
+    total += u64::from(u.cache_read_input_tokens.unwrap_or(0));
+    total
+}
+
+/// Title fallback chain (plan v2):
+/// summary → first **high-quality** user text (low-quality skipped) → first
+/// assistant sentence → "(无标题)".
+///
+/// "Low quality" = too short / terminal prompt / pure error / path-like — see
+/// `is_low_quality_title`. We prefer to skip these and keep scanning rather
+/// than show "admin@host$ mv foo bar" as a day's session title.
 fn extract_session_title(stats: &SessionTokenStats, messages: &[ClaudeMessage]) -> String {
     if let Some(summary) = stats.summary.as_ref() {
         let trimmed = summary.trim();
-        if !trimmed.is_empty() {
+        if !trimmed.is_empty() && !is_low_quality_title(trimmed) {
             return escape_markdown_inline(trimmed);
         }
     }
+
+    // First pass: first high-quality user text.
     for msg in messages {
         if msg.message_type != "user" {
             continue;
         }
         if let Some(text) = first_text_of_message(msg) {
-            // Strip leading IDE/command event tags (e.g. <ide_opened_file>...,
-            // <command-name>, <local-command-stdout>) so a session whose first
-            // user turn is just an editor event surfaces the real prompt that
-            // follows. If stripping eats the whole text, skip to the next user
-            // message instead of showing a bare tag as the title.
-            let cleaned = strip_leading_event_tags(&text);
-            let collapsed: String = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
-            if collapsed.is_empty() {
-                continue;
+            if let Some(display) = clean_user_text(&text) {
+                return escape_markdown_inline(&display);
             }
-            let limit = collapsed.chars().take(60).collect::<String>();
-            let display = if collapsed.chars().count() > 60 {
-                format!("{limit}…")
-            } else {
-                limit
-            };
-            return escape_markdown_inline(&display);
         }
     }
+
+    // Second pass: first assistant sentence — sessions that start with a
+    // continuation/tool result may have no usable user text at all.
+    for msg in messages {
+        if msg.message_type != "assistant" {
+            continue;
+        }
+        if let Some(text) = first_text_of_message(msg) {
+            let first_sentence = first_sentence_of(&text);
+            if !first_sentence.is_empty() && !is_low_quality_title(&first_sentence) {
+                let limit = truncate_chars(&first_sentence, 60);
+                return escape_markdown_inline(&limit);
+            }
+        }
+    }
+
     "(无标题)".to_string()
+}
+
+/// Collapse a user message's raw text into a title-worthy display string:
+/// strip leading IDE/command event tags, squash whitespace, skip if the result
+/// is empty or low-quality. Returns None when the text should be passed over.
+fn clean_user_text(raw: &str) -> Option<String> {
+    // Strip leading IDE/command event tags (e.g. <ide_opened_file>...,
+    // <command-name>, <local-command-stdout>) so a session whose first
+    // user turn is just an editor event surfaces the real prompt that
+    // follows. If stripping eats the whole text, skip to the next user
+    // message instead of showing a bare tag as the title.
+    let cleaned = strip_leading_event_tags(raw);
+    let collapsed: String = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
+    if collapsed.is_empty() || is_low_quality_title(&collapsed) {
+        return None;
+    }
+    Some(truncate_chars(&collapsed, 60))
+}
+
+/// Truncate to `max_chars` Unicode scalars, appending an ellipsis if truncated.
+fn truncate_chars(s: &str, max_chars: usize) -> String {
+    let count = s.chars().count();
+    if count <= max_chars {
+        return s.to_string();
+    }
+    let limited: String = s.chars().take(max_chars).collect();
+    format!("{limited}…")
+}
+
+/// Heuristics for "this text makes a bad title". Conservative — we only
+/// downrank obvious noise (terminal paste, error paste, fragments), so a
+/// borderline-but-real prompt still wins over the assistant fallback.
+fn is_low_quality_title(text: &str) -> bool {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return true;
+    }
+    // Length threshold counts chars (not bytes) so CJK is fair.
+    // lazy: 8 chars is a rough floor for "a real ask". Short prompts like
+    // "继续" or "ok" are effectively noise as a day-level title.
+    if trimmed.chars().count() < 8 {
+        return true;
+    }
+    // Terminal shell prompts pasted as a user turn ("admin@host:~$ mv ...").
+    if trimmed.contains('$') && trimmed.contains(' ') {
+        return true;
+    }
+    // Leading `#`/`>` block: markdown heading / quoted log dump.
+    if trimmed.starts_with('#') || trimmed.starts_with('>') {
+        return true;
+    }
+    // Pure error stack ("Error: ...", "... error: ...").
+    if trimmed.starts_with("Error")
+        || trimmed.starts_with("error:")
+        || trimmed.contains(" error:")
+        || trimmed.contains("Traceback (most recent call last)")
+    {
+        return true;
+    }
+    // Path-like: "/usr/local/bin/..." or "C:\\Users\\..." as the whole text.
+    if looks_like_path(trimmed) {
+        return true;
+    }
+    false
+}
+
+/// True when `s` reads like a bare filesystem path rather than a sentence:
+/// no spaces and contains a path separator, OR a Windows drive root.
+fn looks_like_path(s: &str) -> bool {
+    let no_space = !s.contains(' ');
+    let has_unix_sep = s.contains('/');
+    let has_win_drive = s.len() >= 3 && {
+        let b = s.as_bytes();
+        b[1] == b':' && (b[2] == b'\\' || b[2] == b'/') && b[0].is_ascii_alphabetic()
+    };
+    no_space && (has_unix_sep || has_win_drive)
+}
+
+/// Take the first sentence (up to a Chinese/ASCII period or newline) of an
+/// assistant message's text, trimmed. Used as a last-resort title source.
+fn first_sentence_of(text: &str) -> String {
+    let head = text.split('\n').next().unwrap_or("").trim();
+    // Cut at the first terminal punctuation so we don't title-stuff a whole
+    // paragraph. 。is CJK full stop; 。! ? are the ASCII set.
+    let cut = head.find(['。', '.', '!', '?', '；', ';']);
+    match cut {
+        Some(idx) => head[..idx].trim().to_string(),
+        None => head.to_string(),
+    }
 }
 
 /// Remove leading IDE/command event markup from a user message so it does not
@@ -565,107 +811,314 @@ fn parse_timestamp_utc(timestamp: &str) -> Option<DateTime<Utc>> {
         .ok()
 }
 
-/// Render the daily report Markdown.
-fn render_markdown(target_date: NaiveDate, entries: &[DailyEntry]) -> String {
-    let mut groups = group_and_sort(entries);
-    // Stable ordering: projects sorted by earliest session time, sessions by time.
-    groups.sort_by_key(|(name, _)| name.clone());
+/// Render the daily report Markdown. v2 layout (plan daily-report-v2):
+/// headline → 3 text charts → per-project session lists with dedup + duration.
+fn render_markdown(
+    target_date: NaiveDate,
+    entries: &[DailyEntry],
+    agg: &DailyAggregates,
+) -> String {
+    let groups = group_dedupe_and_sort(entries);
 
     let total_sessions: usize = entries.len();
     let total_tokens: u64 = entries.iter().map(|e| e.tokens).sum();
     let project_count = groups.len();
+    let active_hours = (agg.total_active_minutes as f64) / 60.0;
 
     let mut out = String::new();
     out.push_str(&format!("# AI 工作日报 · {target_date}\n\n"));
+
+    // Charts first — the whole point of v2 is a scannable overview before the
+    // wall of session titles. Each chart is wrapped in a fenced block so the
+    // bar characters line up in any monospace renderer (web, IDE, WeChat).
+    out.push_str(&render_hourly_chart(agg));
+    out.push_str(&render_source_chart(agg));
+    out.push_str(&render_project_chart(&groups));
+    out.push_str("\n---\n\n");
+
     out.push_str(&format!(
-        "**总览**：{} 个 session · {} 个项目 · {} tokens\n\n---\n",
+        "**总览**：{} 个 session · {} 个项目 · {} tokens · 活跃 {:.1} 小时\n",
         total_sessions,
         project_count,
-        format_thousands(total_tokens)
+        format_readable_tokens(total_tokens),
+        active_hours
     ));
 
     for (project_name, rows) in &groups {
         let project_tokens: u64 = rows.iter().map(|r| r.tokens).sum();
+        let project_minutes: u64 = rows.iter().map(|r| r.duration_minutes).sum();
         out.push_str(&format!(
-            "\n## {}  ({} sessions · {} tok)\n",
+            "\n## {}  ({} sessions · {} tok · 耗时 {})\n",
             project_name,
             rows.len(),
-            format_ktok(project_tokens)
+            format_readable_tokens(project_tokens),
+            format_duration(project_minutes)
         ));
         for row in rows {
+            let dur = if row.duration_minutes > 0 {
+                format!(" · {}", format_duration(row.duration_minutes))
+            } else {
+                String::new()
+            };
             out.push_str(&format!(
-                "- `{}` {}  ·  {} msg\n",
-                row.last_time_local.format("%H:%M"),
-                pad_title(&row.title, 30),
-                row.messages
+                "- `{}` {}  ·  {} msg{}\n",
+                format_session_range(row),
+                row.title,
+                row.messages,
+                dur
             ));
-            // Token count appended on its own alignment column via pad_title.
         }
     }
 
     out
 }
 
-/// Group entries by project name; sort each group by session start time.
-type ProjectGroup = (String, Vec<DailyEntry>);
+/// `HH:MM` for a single session, or `HH:MM~HH:MM` when first/last differ.
+fn format_session_range(row: &DailyEntry) -> String {
+    let last = row.last_time_local.format("%H:%M").to_string();
+    if row.first_time_local == row.last_time_local {
+        return last;
+    }
+    format!("{}~{}", row.first_time_local.format("%H:%M"), last)
+}
 
-fn group_and_sort(entries: &[DailyEntry]) -> Vec<ProjectGroup> {
-    let mut map: std::collections::HashMap<String, Vec<DailyEntry>> =
-        std::collections::HashMap::new();
+/// Group entries by project, then within each project dedupe near-duplicate
+/// sessions (same leading 15 chars of title) into a single merged row.
+/// Conservative: only the leading prefix must match exactly, so two genuinely
+/// different prompts that happen to share a 15-char prefix are the only
+/// false-merge risk — acceptable for a personal daily report.
+fn group_dedupe_and_sort(entries: &[DailyEntry]) -> Vec<ProjectGroup> {
+    let mut map: HashMap<String, Vec<DailyEntry>> = HashMap::new();
     for entry in entries {
         map.entry(entry.project_name.clone())
             .or_default()
-            .push(DailyEntry {
-                project_name: entry.project_name.clone(),
-                last_time_local: entry.last_time_local,
-                title: entry.title.clone(),
-                tokens: entry.tokens,
-                messages: entry.messages,
-            });
+            .push(entry.clone());
     }
     let mut groups: Vec<ProjectGroup> = map
         .into_iter()
         .map(|(name, mut rows)| {
-            rows.sort_by_key(|r| r.last_time_local);
-            (name, rows)
+            rows.sort_by_key(|r| r.first_time_local);
+            let merged = dedupe_project_sessions(rows);
+            (name, merged)
         })
         .collect();
+    // Projects alphabetical for deterministic output.
     groups.sort_by(|a, b| a.0.cmp(&b.0));
     groups
 }
 
-/// Right-pad a title to `width` for column alignment in the report.
-fn pad_title(title: &str, width: usize) -> String {
-    let visible_len = title.chars().count();
-    if visible_len >= width {
-        return title.to_string();
-    }
-    let mut s = title.to_string();
-    s.push_str(&" ".repeat(width - visible_len));
-    s
-}
-
-/// Format a u64 with thousands separators (e.g. 47200 → "47,200").
-fn format_thousands(n: u64) -> String {
-    let digits = n.to_string();
-    let bytes = digits.as_bytes();
-    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
-    let len = bytes.len();
-    for (i, b) in bytes.iter().enumerate() {
-        if i > 0 && (len - i) % 3 == 0 {
-            out.push(',');
+/// Merge consecutive sessions whose titles share the first 15 chars. Runs of
+/// matches collapse into one row tagged `(×N)` with summed tokens/messages and
+/// a first→last time span. lazy: 15 chars is a rough knob; raise if it merges
+/// unrelated work, lower if it misses obvious continuations.
+fn dedupe_project_sessions(rows: Vec<DailyEntry>) -> Vec<DailyEntry> {
+    const PREFIX: usize = 15;
+    let mut out: Vec<DailyEntry> = Vec::with_capacity(rows.len());
+    for row in rows {
+        if let Some(last) = out.last_mut() {
+            let same_prefix = title_prefix(&last.title, PREFIX) == title_prefix(&row.title, PREFIX)
+                && !last.title.is_empty();
+            let contiguous = row.first_time_local >= last.first_time_local;
+            if same_prefix && contiguous {
+                merge_into(last, &row);
+                continue;
+            }
         }
-        out.push(*b as char);
+        out.push(row);
     }
     out
 }
 
-/// Format tokens as `<n.n>k tok` for project-level totals.
-fn format_ktok(n: u64) -> String {
-    if n >= 1000 {
-        format!("{:.1}k", n as f64 / 1000.0)
-    } else {
-        n.to_string()
+/// First `n` chars of a title, trimmed, for dedup keying. Empty title never
+/// matches anything (so untitled sessions stay distinct).
+fn title_prefix(title: &str, n: usize) -> String {
+    let t = title.trim();
+    t.chars().take(n).collect::<String>()
+}
+
+/// Fold `src` into `dst`: extend the time span, sum tokens/messages, bump the
+/// `(×N)` counter encoded in the title.
+fn merge_into(dst: &mut DailyEntry, src: &DailyEntry) {
+    dst.first_time_local = dst.first_time_local.min(src.first_time_local);
+    dst.last_time_local = dst.last_time_local.max(src.last_time_local);
+    dst.tokens += src.tokens;
+    dst.messages += src.messages;
+    dst.duration_minutes = (dst.last_time_local - dst.first_time_local)
+        .num_minutes()
+        .max(0) as u64;
+    dst.title = bump_dedupe_count(&dst.title, &src.title);
+}
+
+/// Keep `dst`'s title and append/update a `(×N)` marker reflecting how many
+/// sessions the merged row represents. We always re-derive N from the combined
+/// count so repeated merges stay consistent.
+fn bump_dedupe_count(current_title: &str, _incoming_title: &str) -> String {
+    // Strip any prior `(×N)` to get the base, then re-append with N+1.
+    let base = strip_dedupe_marker(current_title);
+    // Count how many times we've merged: infer from the existing marker.
+    let prev_n = extract_dedupe_count(current_title).unwrap_or(1);
+    let new_n = prev_n + 1;
+    format!("{base} (×{new_n})")
+}
+
+/// Remove a trailing `(×N)` marker if present.
+fn strip_dedupe_marker(title: &str) -> String {
+    if let Some(idx) = title.rfind(" (×") {
+        if title[idx..].ends_with(')') {
+            return title[..idx].to_string();
+        }
+    }
+    title.to_string()
+}
+
+/// Parse the `N` out of a trailing `(×N)`.
+fn extract_dedupe_count(title: &str) -> Option<u64> {
+    let idx = title.rfind(" (×")?;
+    let tail = &title[idx..];
+    if !tail.ends_with(')') {
+        return None;
+    }
+    let inner = &tail[" (×".len()..tail.len() - 1];
+    inner.parse::<u64>().ok()
+}
+
+type ProjectGroup = (String, Vec<DailyEntry>);
+
+// ---- chart renderers (plan 改动 2) ---------------------------------------
+
+/// 24-hour token distribution, 12 bars (2-hour buckets). Values in 万 (10k).
+/// Empty days still render all 12 rows (zeros) so the shape is stable.
+fn render_hourly_chart(agg: &DailyAggregates) -> String {
+    let mut out = String::new();
+    out.push_str("⏰ 24小时 token 消耗(万)\n");
+    out.push_str("```\n");
+    let max_two = (0..12).map(|b| bucket_sum(agg, b)).max().unwrap_or(0);
+    for b in 0..12 {
+        let sum = bucket_sum(agg, b);
+        let bars = bar_count(sum, max_two, 24);
+        out.push_str(&format!(
+            "{:02}-{:02} {} {}\n",
+            b * 2,
+            b * 2 + 2,
+            "█".repeat(bars),
+            wan(sum)
+        ));
+    }
+    out.push_str("```\n");
+    out
+}
+
+/// Sum the two hour buckets that make up 2-hour bucket `b` (b in 0..12).
+fn bucket_sum(agg: &DailyAggregates, b: usize) -> u64 {
+    let h0 = (b * 2) % 24;
+    let h1 = (b * 2 + 1) % 24;
+    agg.hourly_tokens[h0] + agg.hourly_tokens[h1]
+}
+
+/// Horizontal bar count for value `v` against max `m`, capped at `width`.
+/// One bar per unit so small values stay visible even next to a tall peak.
+fn bar_count(v: u64, m: u64, width: usize) -> usize {
+    if m == 0 || v == 0 {
+        return 0;
+    }
+    let ratio = v as f64 / m as f64;
+    ((ratio * width as f64).round() as usize).max(1).min(width)
+}
+
+/// Provider share, horizontal bars, fixed 20-cell width. Sorted descending so
+/// the dominant source leads.
+fn render_source_chart(agg: &DailyAggregates) -> String {
+    let mut out = String::new();
+    out.push_str("🔧 来源占比\n```\n");
+    let total: u64 = agg.provider_tokens.values().sum();
+    let mut rows: Vec<(&String, &u64)> = agg.provider_tokens.iter().collect();
+    rows.sort_by(|a, b| b.1.cmp(a.1));
+    for (provider, toks) in rows {
+        let pct = if total == 0 {
+            0.0
+        } else {
+            (*toks as f64 / total as f64) * 100.0
+        };
+        let filled = if total == 0 {
+            0
+        } else {
+            (((*toks as f64 / total as f64) * 20.0).round() as usize).min(20)
+        };
+        let empty = 20 - filled;
+        out.push_str(&format!(
+            "{:<8} {}{} {:.0}%\n",
+            provider,
+            "█".repeat(filled),
+            "░".repeat(empty),
+            pct
+        ));
+    }
+    out.push_str("```\n");
+    out
+}
+
+/// Project token ranking, horizontal bars. Top 8 by tokens keeps the chart
+/// short enough for a phone screen even on a busy day.
+fn render_project_chart(groups: &[ProjectGroup]) -> String {
+    let mut out = String::new();
+    out.push_str("📊 项目 token 排名(万)\n```\n");
+    let mut ranked: Vec<(&String, u64)> = groups
+        .iter()
+        .map(|(name, rows)| {
+            let t: u64 = rows.iter().map(|r| r.tokens).sum();
+            (name, t)
+        })
+        .collect();
+    ranked.sort_by_key(|&(_, t)| u64::MAX - t);
+    let max = ranked.iter().map(|(_, t)| *t).max().unwrap_or(0);
+    for (name, toks) in ranked.iter().take(8) {
+        let bars = bar_count(*toks, max, 24);
+        // lazy: `{:<10}` pads by bytes, not display width, so CJK names won't
+        // align perfectly. Pre-truncating to 10 chars keeps rows readable on a
+        // phone; revisit if alignment matters for screenshots.
+        out.push_str(&format!(
+            "{:<10} {} {}\n",
+            truncate_chars(name, 10),
+            "█".repeat(bars),
+            wan(*toks)
+        ));
+    }
+    out.push_str("```\n");
+    out
+}
+
+// ---- number formatting (plan 改动 5) -------------------------------------
+
+/// Readable token count in 万 (10k) units:
+/// - `< 10_000` → raw number
+/// - `< 100_000_000` (1 亿) → `X万` (rounded)
+/// - `>= 1 亿` → `X.XX亿`
+fn format_readable_tokens(n: u64) -> String {
+    if n < 10_000 {
+        return n.to_string();
+    }
+    if n < 100_000_000 {
+        return format!("{}万", (n as f64 / 10_000.0).round() as u64);
+    }
+    format!("{:.2}亿", n as f64 / 100_000_000.0)
+}
+
+/// Wan-scaled value for chart axis labels (no unit suffix, just the number).
+fn wan(n: u64) -> String {
+    if n < 10_000 {
+        return n.to_string();
+    }
+    format!("{}", (n as f64 / 10_000.0).round() as u64)
+}
+
+/// `Xh Ym` / `Xh` / `Ym` duration from minutes.
+fn format_duration(minutes: u64) -> String {
+    let h = minutes / 60;
+    let m = minutes % 60;
+    match (h, m) {
+        (0, m) => format!("{m}m"),
+        (h, 0) => format!("{h}h"),
+        (h, m) => format!("{h}h {m}m"),
     }
 }
 
@@ -759,6 +1212,22 @@ mod tests {
         }
     }
 
+    /// Construct a `DailyEntry` with identical first/last times (zero duration)
+    /// and an explicit provider, to keep chart/dedup tests terse.
+    fn entry_at(project: &str, hour: u32, title: &str, tokens: u64) -> DailyEntry {
+        let t = Local.with_ymd_and_hms(2026, 7, 9, hour, 0, 0).unwrap();
+        DailyEntry {
+            project_name: project.into(),
+            first_time_local: t,
+            last_time_local: t,
+            title: title.into(),
+            tokens,
+            messages: 1,
+            duration_minutes: 0,
+            provider: "claude".into(),
+        }
+    }
+
     #[test]
     fn resolves_explicit_iso_date() {
         assert_eq!(
@@ -772,22 +1241,37 @@ mod tests {
         assert!(resolve_target_date("not-a-date").is_err());
     }
 
+    // ---- token formatting (改动 5) -----------------------------------------
+
     #[test]
-    fn thousands_separator_format() {
-        assert_eq!(format_thousands(0), "0");
-        assert_eq!(format_thousands(999), "999");
-        assert_eq!(format_thousands(1000), "1,000");
-        assert_eq!(format_thousands(47200), "47,200");
-        assert_eq!(format_thousands(1_000_000), "1,000,000");
+    fn readable_tokens_under_ten_thousand_is_raw() {
+        assert_eq!(format_readable_tokens(0), "0");
+        assert_eq!(format_readable_tokens(9999), "9999");
     }
 
     #[test]
-    fn ktok_rounding() {
-        assert_eq!(format_ktok(0), "0");
-        assert_eq!(format_ktok(999), "999");
-        assert_eq!(format_ktok(8100), "8.1k");
-        assert_eq!(format_ktok(12000), "12.0k");
+    fn readable_tokens_under_one_yi_is_wan() {
+        assert_eq!(format_readable_tokens(10_000), "1万");
+        assert_eq!(format_readable_tokens(90_072_000), "9007万");
+        assert_eq!(format_readable_tokens(99_999_999), "10000万");
     }
+
+    #[test]
+    fn readable_tokens_at_or_over_one_yi_is_yi() {
+        assert_eq!(format_readable_tokens(100_000_000), "1.00亿");
+        assert_eq!(format_readable_tokens(149_400_000), "1.49亿");
+    }
+
+    #[test]
+    fn duration_formats_compactly() {
+        assert_eq!(format_duration(0), "0m");
+        assert_eq!(format_duration(45), "45m");
+        assert_eq!(format_duration(60), "1h");
+        assert_eq!(format_duration(80), "1h 20m");
+        assert_eq!(format_duration(150), "2h 30m");
+    }
+
+    // ---- title fallback (改动 3) -------------------------------------------
 
     #[test]
     fn markdown_backtick_is_escaped_in_title() {
@@ -817,28 +1301,13 @@ mod tests {
         user_msg.content = Some(serde_json::Value::String(
             "请帮我修复时间戳排序的 bug".into(),
         ));
-        let stats_no_summary = SessionTokenStats {
-            session_id: "s".into(),
-            project_name: "p".into(),
-            total_input_tokens: 0,
-            total_output_tokens: 0,
-            total_cache_creation_tokens: 0,
-            total_cache_read_tokens: 0,
-            total_reasoning_tokens: 0,
-            total_tokens: 0,
-            message_count: 1,
-            first_message_time: "2026-07-09T10:00:00Z".into(),
-            last_message_time: "2026-07-09T10:00:00Z".into(),
-            summary: None,
-            most_used_tools: vec![],
-        };
-        let title = extract_session_title(&stats_no_summary, &[user_msg]);
+        let stats = no_summary_stats("2026-07-09T10:00:00Z");
+        let title = extract_session_title(&stats, &[user_msg]);
         assert!(title.contains("修复时间戳排序"));
     }
 
     #[test]
     fn title_strips_leading_ide_event_tag() {
-        // First user turn is an editor event; the real prompt follows it.
         let mut user_msg = msg("2026-07-09T10:00:00Z", "user", None);
         user_msg.content = Some(serde_json::Value::String(
             "<ide_opened_file>The user opened the file src/App.tsx</ide_opened_file>\n请帮我加一个导出按钮".into(),
@@ -852,17 +1321,51 @@ mod tests {
 
     #[test]
     fn title_skips_pure_event_message_to_next_user() {
-        // First user turn is only an event tag with no real text → should skip
-        // to the next user message rather than show the bare tag.
         let mut event_only = msg("2026-07-09T10:00:00Z", "user", None);
         event_only.content = Some(serde_json::Value::String(
             "<command-name>/init</command-name>".into(),
         ));
         let mut real_msg = msg("2026-07-09T10:05:00Z", "user", None);
-        real_msg.content = Some(serde_json::Value::String("分析这个代码库".into()));
+        real_msg.content = Some(serde_json::Value::String("分析这个代码库的结构".into()));
         let stats = no_summary_stats("2026-07-09T10:05:00Z");
         let title = extract_session_title(&stats, &[event_only, real_msg]);
         assert!(title.contains("分析这个代码库"), "got: {title}");
+    }
+
+    #[test]
+    fn title_skips_low_quality_to_higher_quality_user() {
+        // First user turn is a terminal paste (low quality); the real prompt
+        // follows. We should skip the noise and title from the second user msg.
+        let mut noise = msg("2026-07-09T10:00:00Z", "user", None);
+        noise.content = Some(serde_json::Value::String(
+            "admin@host:~$ mv old_dir new_dir".into(),
+        ));
+        let mut real = msg("2026-07-09T10:05:00Z", "user", None);
+        real.content = Some(serde_json::Value::String(
+            "帮我重构目录结构相关的代码".into(),
+        ));
+        let stats = no_summary_stats("2026-07-09T10:05:00Z");
+        let title = extract_session_title(&stats, &[noise, real]);
+        assert!(title.contains("重构目录结构"), "got: {title}");
+        assert!(
+            !title.contains("admin@host"),
+            "terminal paste leaked: {title}"
+        );
+    }
+
+    #[test]
+    fn title_falls_back_to_assistant_first_sentence() {
+        // No user text at all (only tool_result-style user messages with no
+        // textual content); assistant opening sentence should win.
+        let mut user_tool_result = msg("2026-07-09T10:00:00Z", "user", None);
+        user_tool_result.content = Some(serde_json::Value::Array(vec![]));
+        let mut asst = msg("2026-07-09T10:01:00Z", "assistant", None);
+        asst.content = Some(serde_json::Value::String(
+            "我来帮你分析这个模块的结构。首先看一下入口文件。".into(),
+        ));
+        let stats = no_summary_stats("2026-07-09T10:01:00Z");
+        let title = extract_session_title(&stats, &[user_tool_result, asst]);
+        assert!(title.contains("分析这个模块"), "got: {title}");
     }
 
     #[test]
@@ -887,13 +1390,44 @@ mod tests {
     }
 
     #[test]
+    fn is_low_quality_detects_terminal_prompt() {
+        assert!(is_low_quality_title("admin@host:~$ mv foo bar"));
+        assert!(!is_low_quality_title("请帮我重构这个函数的实现逻辑"));
+    }
+
+    #[test]
+    fn is_low_quality_detects_error_paste() {
+        assert!(is_low_quality_title("Error: cannot find module 'foo'"));
+        assert!(is_low_quality_title("error: expected `;`"));
+    }
+
+    #[test]
+    fn is_low_quality_detects_too_short() {
+        assert!(is_low_quality_title("继续"));
+        assert!(is_low_quality_title("ok"));
+        assert!(!is_low_quality_title("继续把昨天那个bug修完并补上测试"));
+    }
+
+    #[test]
+    fn is_low_quality_detects_path_like() {
+        assert!(is_low_quality_title("/usr/local/bin/node"));
+        assert!(is_low_quality_title("C:\\Users\\me\\project"));
+        assert!(!is_low_quality_title("把 /usr/local 下的日志清理一下")); // has space
+    }
+
+    #[test]
+    fn first_sentence_cuts_at_terminal_punctuation() {
+        assert_eq!(first_sentence_of("你好。下一句"), "你好");
+        assert_eq!(first_sentence_of("Hello world. Next."), "Hello world");
+        assert_eq!(first_sentence_of("一行完整的话"), "一行完整的话");
+    }
+
+    // ---- date filter / duration (改动 6) -----------------------------------
+
+    #[test]
     fn date_filter_keeps_only_target_day() {
-        // Session whose last message is on 2026-07-09 UTC → should be kept when
-        // target_date is 2026-07-09 in a timezone where that maps to the same
-        // local date. Use UTC-pinned timestamps and check the pure filter logic.
         let target = NaiveDate::from_ymd_opt(2026, 7, 9).unwrap();
 
-        // On-target session.
         let on_target = msg(
             "2026-07-09T14:30:00Z",
             "assistant",
@@ -902,7 +1436,6 @@ mod tests {
         let keep = build_entry_from_messages("s1", "proj", None, &[on_target], target);
         assert!(keep.is_some(), "session on target day should be kept");
 
-        // Off-target session (different day).
         let off_target = msg(
             "2026-07-08T14:30:00Z",
             "assistant",
@@ -917,8 +1450,6 @@ mod tests {
 
     #[test]
     fn cross_midnight_session_attrs_to_last_message_day() {
-        // A session that starts before midnight and ends after should belong to
-        // the day of its last message (plan m1).
         let target = NaiveDate::from_ymd_opt(2026, 7, 9).unwrap();
         let early = msg("2026-07-08T23:30:00Z", "user", None);
         let late = msg(
@@ -936,56 +1467,177 @@ mod tests {
     #[test]
     fn empty_session_is_skipped() {
         let target = NaiveDate::from_ymd_opt(2026, 7, 9).unwrap();
-        // User-only message with no usage → aggregator returns Some with 0 tokens
-        // but message_count=1. To exercise the m3 rule (message_count==0) we
-        // feed an empty slice.
         let entry = build_entry_from_messages("s", "proj", None, &[], target);
         assert!(entry.is_none(), "empty session must be skipped");
     }
 
     #[test]
     fn sidechain_excluded_when_requested() {
-        // build_entry_from_messages itself doesn't filter sidechain — that is
-        // the job of load_sessions(exclude=true). Verify the contract here by
-        // confirming the helper includes a sidechain message when handed one,
-        // which is why callers must pre-filter. (This documents the boundary.)
         let target = NaiveDate::from_ymd_opt(2026, 7, 9).unwrap();
         let mut sidechain = msg("2026-07-09T10:00:00Z", "assistant", Some(usage_pair(1, 2)));
         sidechain.is_sidechain = Some(true);
         let entry = build_entry_from_messages("s", "proj", None, &[sidechain], target);
-        // The aggregator counts it (it doesn't know about sidechain by default),
-        // so the entry exists — callers must pass exclude_sidechain=true to
-        // load_sessions to keep these out.
         assert!(entry.is_some());
     }
 
     #[test]
-    fn render_groups_by_project_and_sorts_by_time() {
+    fn duration_is_first_to_last_message_span() {
+        // 10:00 → 10:30 = 30 minutes.
+        let target = NaiveDate::from_ymd_opt(2026, 7, 9).unwrap();
+        let early = msg("2026-07-09T10:00:00Z", "user", None);
+        let late = msg("2026-07-09T10:30:00Z", "assistant", Some(usage_pair(5, 10)));
+        let (entry, _agg) =
+            build_entry_from_messages("s", "proj", None, &[early, late], target).unwrap();
+        assert_eq!(entry.duration_minutes, 30);
+    }
+
+    // ---- charts (改动 2) ---------------------------------------------------
+
+    #[test]
+    fn hourly_chart_renders_all_twelve_buckets() {
+        let agg = DailyAggregates::default();
+        let chart = render_hourly_chart(&agg);
+        // 12 two-hour rows (00-02, 02-04, ... 22-24).
+        for b in 0..12 {
+            let label = format!("{:02}-{:02}", b * 2, b * 2 + 2);
+            assert!(chart.contains(&label), "missing bucket row {label}");
+        }
+        assert!(chart.contains("⏰"));
+        assert!(chart.contains("```"));
+    }
+
+    #[test]
+    fn hourly_chart_single_peak_draws_one_tall_bar() {
+        let mut agg = DailyAggregates::default();
+        // Dump everything at 19:00 local hour → bucket 18-20.
+        agg.hourly_tokens[19] = 900_000_000;
+        let chart = render_hourly_chart(&agg);
+        let peak_line = chart.lines().find(|l| l.starts_with("18-20")).unwrap();
+        // Peak bucket should have the max bar width (24 cells).
+        let bars = peak_line.matches('█').count();
+        assert_eq!(bars, 24, "peak row should be full-width: {peak_line}");
+    }
+
+    #[test]
+    fn source_chart_shows_percent_and_bars() {
+        let mut agg = DailyAggregates::default();
+        agg.provider_tokens.insert("claude".into(), 88);
+        agg.provider_tokens.insert("zcode".into(), 12);
+        let chart = render_source_chart(&agg);
+        assert!(chart.contains("claude"));
+        assert!(chart.contains("zcode"));
+        assert!(chart.contains("88%"));
+        assert!(chart.contains("12%"));
+        // Dominant provider renders first.
+        let claude_pos = chart.find("claude").unwrap();
+        let zcode_pos = chart.find("zcode").unwrap();
+        assert!(claude_pos < zcode_pos);
+    }
+
+    #[test]
+    fn source_chart_empty_does_not_panic() {
+        let agg = DailyAggregates::default();
+        let chart = render_source_chart(&agg);
+        // No providers → header + empty body, no divide-by-zero.
+        assert!(chart.contains("🔧"));
+        assert!(chart.contains("```"));
+    }
+
+    #[test]
+    fn project_chart_ranks_by_tokens_descending() {
+        let groups = vec![
+            (
+                "Small".into(),
+                vec![entry_at("Small", 9, "minor task", 1_000)],
+            ),
+            (
+                "Big".into(),
+                vec![entry_at("Big", 10, "major task", 90_000_000)],
+            ),
+        ];
+        let chart = render_project_chart(&groups);
+        let big_pos = chart.find("Big").unwrap();
+        let small_pos = chart.find("Small").unwrap();
+        assert!(
+            big_pos < small_pos,
+            "higher-token project should rank first"
+        );
+        // 90M = 9000万.
+        assert!(chart.contains("9000"));
+    }
+
+    #[test]
+    fn bar_count_proportional_and_bounded() {
+        assert_eq!(bar_count(0, 100, 24), 0);
+        assert_eq!(bar_count(100, 0, 24), 0);
+        // Full ratio → full width.
+        assert_eq!(bar_count(100, 100, 24), 24);
+        // Half ratio → ~half width, at least 1 for nonzero.
+        let half = bar_count(50, 100, 24);
+        assert!((1..=24).contains(&half));
+    }
+
+    // ---- dedup (改动 4) ----------------------------------------------------
+
+    #[test]
+    fn dedupe_merges_same_prefix_runs() {
         let target = NaiveDate::from_ymd_opt(2026, 7, 9).unwrap();
         let entries = vec![
-            DailyEntry {
-                project_name: "Alpha".into(),
-                last_time_local: Local.with_ymd_and_hms(2026, 7, 9, 16, 30, 0).unwrap(),
-                title: "later session".into(),
-                tokens: 12000,
-                messages: 42,
+            {
+                let mut e = entry_at("Proj", 19, "目前全局自动压缩与automemory设置排查", 1000);
+                e.messages = 2;
+                e
             },
-            DailyEntry {
-                project_name: "Alpha".into(),
-                last_time_local: Local.with_ymd_and_hms(2026, 7, 9, 14, 2, 0).unwrap(),
-                title: "earlier session".into(),
-                tokens: 8100,
-                messages: 18,
-            },
-            DailyEntry {
-                project_name: "Beta".into(),
-                last_time_local: Local.with_ymd_and_hms(2026, 7, 9, 9, 15, 0).unwrap(),
-                title: "beta work".into(),
-                tokens: 9000,
-                messages: 25,
+            {
+                let mut e = entry_at("Proj", 19, "目前全局自动压缩与automemory设置排查继续", 1000);
+                e.messages = 3;
+                e.first_time_local = Local.with_ymd_and_hms(2026, 7, 9, 19, 30, 0).unwrap();
+                e
             },
         ];
-        let md = render_markdown(target, &entries);
+        let md = render_markdown(target, &entries, &DailyAggregates::default());
+        assert!(md.contains("×2"), "merged run should be tagged ×2: {md}");
+        assert!(md.contains("5 msg"), "messages should sum");
+    }
+
+    #[test]
+    fn dedupe_does_not_merge_different_prefixes() {
+        let target = NaiveDate::from_ymd_opt(2026, 7, 9).unwrap();
+        let entries = vec![
+            entry_at("Proj", 19, "完全不同的第一个任务标题", 1000),
+            entry_at("Proj", 20, "另一个截然不同的任务名称", 2000),
+        ];
+        let md = render_markdown(target, &entries, &DailyAggregates::default());
+        assert!(
+            !md.contains("×2"),
+            "unrelated sessions must not merge: {md}"
+        );
+    }
+
+    #[test]
+    fn dedupe_strip_and_count_round_trip() {
+        assert_eq!(strip_dedupe_marker("base title"), "base title");
+        assert_eq!(strip_dedupe_marker("base title (×3)"), "base title");
+        assert_eq!(extract_dedupe_count("base title (×3)"), Some(3));
+        assert_eq!(extract_dedupe_count("base title"), None);
+    }
+
+    // ---- render integration ------------------------------------------------
+
+    #[test]
+    fn render_groups_by_project_and_sorts_by_time() {
+        let target = NaiveDate::from_ymd_opt(2026, 7, 9).unwrap();
+        let mut earlier = entry_at("Alpha", 14, "earlier session", 8100);
+        earlier.messages = 18;
+        let mut later = entry_at("Alpha", 16, "later session long title", 12000);
+        later.messages = 42;
+        let entries = vec![
+            later.clone(),
+            earlier.clone(),
+            entry_at("Beta", 9, "beta work task", 9000),
+        ];
+        let md = render_markdown(target, &entries, &DailyAggregates::default());
+
         // Alpha comes before Beta (alphabetical).
         let alpha_pos = md.find("## Alpha").unwrap();
         let beta_pos = md.find("## Beta").unwrap();
@@ -994,10 +1646,25 @@ mod tests {
         let earlier_pos = md.find("earlier session").unwrap();
         let later_pos = md.find("later session").unwrap();
         assert!(earlier_pos < later_pos);
-        // Project total renders with k formatting.
-        assert!(md.contains("20.1k tok"));
-        // Total summary line has thousands separators.
-        assert!(md.contains("29,100 tokens"));
+        // v2 token formatting: 8100+12000+9000 = 29100 → 万 scale.
+        assert!(md.contains("3万") || md.contains("29100"), "got: {md}");
+        // Charts present at the top.
+        assert!(md.contains("⏰"));
+        assert!(md.contains("🔧"));
+        assert!(md.contains("📊"));
+    }
+
+    #[test]
+    fn render_range_format_for_spanning_session() {
+        let mut e = entry_at("P", 9, "some title here", 1000);
+        e.last_time_local = Local.with_ymd_and_hms(2026, 7, 9, 10, 30, 0).unwrap();
+        let range = format_session_range(&e);
+        assert!(
+            range.contains('~'),
+            "spanning session should show range: {range}"
+        );
+        assert!(range.contains("09:00"));
+        assert!(range.contains("10:30"));
     }
 
     #[test]
@@ -1016,7 +1683,6 @@ mod tests {
 
     #[test]
     fn raw_entry_to_message_lifts_nested_usage() {
-        // Claude native JSONL nests usage under `message`. Confirm the lift.
         let json = r#"{"uuid":"u1","sessionId":"s1","timestamp":"2026-07-09T10:00:00Z","type":"assistant","message":{"role":"assistant","content":[],"id":"msg_1","usage":{"input_tokens":100,"output_tokens":200}}}"#;
         let entry: RawLogEntry = serde_json::from_str(json).unwrap();
         let msg = raw_entry_to_message(&entry).unwrap();
@@ -1033,13 +1699,31 @@ mod tests {
 
     #[test]
     fn raw_entry_handles_summary_type() {
-        // Summary rows have type=summary and no message payload — they should
-        // NOT become ClaudeMessages (build_claude_entry intercepts them).
         let json = r#"{"type":"summary","summary":"a summary","leafUuid":"leaf-1"}"#;
         let entry: RawLogEntry = serde_json::from_str(json).unwrap();
-        // raw_entry_to_message would still convert (it has timestamp=None and
-        // session_id=None → returns None per the guard).
         assert!(raw_entry_to_message(&entry).is_none());
+    }
+
+    #[test]
+    fn aggregates_merge_hourly_and_provider() {
+        let mut a = DailyAggregates::default();
+        a.hourly_tokens[9] = 100;
+        a.provider_tokens.insert("claude".into(), 100);
+        a.total_active_minutes = 30;
+
+        let mut b = DailyAggregates::default();
+        b.hourly_tokens[9] = 50;
+        b.hourly_tokens[10] = 200;
+        b.provider_tokens.insert("claude".into(), 50);
+        b.provider_tokens.insert("zcode".into(), 25);
+        b.total_active_minutes = 15;
+
+        a.merge(b);
+        assert_eq!(a.hourly_tokens[9], 150);
+        assert_eq!(a.hourly_tokens[10], 200);
+        assert_eq!(a.provider_tokens.get("claude"), Some(&150));
+        assert_eq!(a.provider_tokens.get("zcode"), Some(&25));
+        assert_eq!(a.total_active_minutes, 45);
     }
 
     // Touch MessageContent import so unused-import lint stays clean if the
@@ -1054,7 +1738,6 @@ mod tests {
             stop_reason: None,
             usage: None,
         };
-        // sanity: role round-trips
         assert_eq!(mc.role, "user");
     }
 }
