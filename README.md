@@ -6,7 +6,7 @@
 
 **The unified history viewer for AI coding assistants.**
 
-Browse, search, and analyze conversations from **Claude Code**, **Gemini CLI**, **Antigravity**, **Codex CLI**, **Cline**, **Cursor**, **Aider**, **OpenCode**, **ForgeCode**, and **CodeBuddy Code** — as a desktop app or headless server. 100% offline.
+Browse, search, and analyze conversations from **Claude Code**, **Claude.ai web**, **Gemini CLI**, **Antigravity**, **Codex CLI**, **Cline**, **Cursor**, **Aider**, **OpenCode**, **ForgeCode**, **CodeBuddy Code**, and **ZCode** — as a desktop app or headless server. 100% offline.
 
 [![Version](https://img.shields.io/github/v/release/jhlee0409/claude-code-history-viewer?label=Version&color=blue)](https://github.com/jhlee0409/claude-code-history-viewer/releases)
 [![Stars](https://img.shields.io/github/stars/jhlee0409/claude-code-history-viewer?style=flat&color=yellow)](https://github.com/jhlee0409/claude-code-history-viewer/stargazers)
@@ -63,7 +63,7 @@ See [Server Mode](#server-mode-webui) for Docker, VPS, and systemd setup.
 
 AI coding assistants generate thousands of conversation messages, but none of them provide a way to look back at your history across tools. CCHV solves this.
 
-**Twenty-five assistants. One viewer.** Switch between Claude Code, GitHub Copilot, Gemini CLI, Antigravity, Codex CLI, Cline (incl. Roo Code & Kilo Code), Cursor, Cursor Agent, Aider, OpenCode, ForgeCode, CodeBuddy Code, Kimi, Kiro, Amazon Q CLI, Continue.dev, PearAI, Goose, Crush, llm, Open Interpreter, Qwen Code, Zed, OpenHands, and Trae sessions seamlessly — compare token usage, search across providers, and analyze your workflow in a single interface.
+**Twenty-five+ assistants. One viewer.** Switch between Claude Code, Claude.ai web export, GitHub Copilot, Gemini CLI, Antigravity, Codex CLI, Cline (incl. Roo Code & Kilo Code), Cursor, Cursor Agent, Aider, OpenCode, ForgeCode, CodeBuddy Code, Kimi, Kiro, Amazon Q CLI, Continue.dev, PearAI, Goose, Crush, llm, Open Interpreter, Qwen Code, Zed, OpenHands, Trae, and ZCode sessions seamlessly — compare token usage, search across providers, and analyze your workflow in a single interface.
 
 | Provider | Data Location | What You Get |
 |----------|--------------|--------------|
@@ -92,6 +92,8 @@ AI coding assistants generate thousands of conversation messages, but none of th
 | **Zed** | `…/Zed/threads/threads.db` | Agent Panel threads — SQLite + Zstd-compressed JSON |
 | **OpenHands** | `~/.openhands/sessions/` | Classic event-store conversations |
 | **Trae** | `…/Trae/User/workspaceStorage/.../state.vscdb` | Per-workspace chat (icube store; experimental, reverse-engineered) |
+| **ZCode** | `~/.zcode/cli/db/db.sqlite` | Zhipu AI coding assistant — SQLite sessions/messages with token & cost stats |
+| **ClaudeWeb** | Claude.ai export `conversations.json` | Claude.ai web conversations (official data export), shown as their own provider |
 
 No vendor lock-in. No cloud dependency. Your local conversation files, beautifully rendered.
 
@@ -117,7 +119,7 @@ Antigravity note: the viewer resolves the Antigravity root as `~/.gemini/antigra
 
 | Feature | Description |
 |---------|-------------|
-| **Multi-Provider Support** | Unified viewer for **25 AI coding assistants** — Claude Code, GitHub Copilot, Gemini CLI, Codex CLI, Cursor / Cursor Agent, Cline (incl. Roo Code & Kilo Code), Aider, OpenCode, ForgeCode, CodeBuddy Code, Kimi, Kiro, Antigravity, Amazon Q CLI, Continue.dev, PearAI, Goose, Crush, llm, Open Interpreter, Qwen Code, Zed, OpenHands, and Trae — filter by provider, compare across tools |
+| **Multi-Provider Support** | Unified viewer for **25+ AI coding assistants** — Claude Code, Claude.ai web, GitHub Copilot, Gemini CLI, Codex CLI, Cursor / Cursor Agent, Cline (incl. Roo Code & Kilo Code), Aider, OpenCode, ForgeCode, CodeBuddy Code, Kimi, Kiro, Antigravity, Amazon Q CLI, Continue.dev, PearAI, Goose, Crush, llm, Open Interpreter, Qwen Code, Zed, OpenHands, Trae, and ZCode — filter by provider, compare across tools |
 | **Conversation Browser** | Navigate conversations by project/session with worktree grouping |
 | **Global Search** | Search across all conversations from all providers instantly |
 | **Analytics Dashboard** | Dual-mode token stats (billing vs conversation), cost breakdown, and provider distribution charts |
@@ -131,6 +133,20 @@ Antigravity note: the viewer resolves the Antigravity root as `~/.gemini/antigra
 | Provider | Notes |
 |---------|-------|
 | **Antigravity** | Loaded through the standard provider pipeline. Sessions come from the token monitor cache and participate in project/session views, token stats, analytics, and global search without a separate UI mode. |
+
+### Fork Additions
+
+> This fork (`ruskin-pucala/claude-code-history-viewer`) extends upstream with the features below. They are local-only and stay 100% offline.
+
+| Feature | Description |
+|---------|-------------|
+| **ZCode provider** | Browse Zhipu AI's **ZCode CLI** history (`~/.zcode/cli/db/db.sqlite`) — SQLite-backed sessions/messages with token and cost stats, multi-directory projects, and global search |
+| **ClaudeWeb provider** | Render **Claude.ai web** conversations from the official data export (`conversations.json`) as their own provider, with an on-disk cache so large exports stay fast |
+| **Git commit correlation** | The Session Board correlates each session with real `git log` commits by time window (±5 min buffer), so you see what shipped alongside each conversation |
+| **Daily report export** | New headless flag `--export-daily <YYYY-MM-DD\|today\|yesterday> [--providers …] [--output <file>]` aggregates every provider's sessions for one day into a Markdown report — 24h token chart, source/provider mix, project ranking, deduped session list with cleaned titles, readable token units, and active-hour totals. Designed to feed an external scheduler (e.g. Hermes cron) that adds an LLM summary |
+| **Daily report viewer** | An in-app "Daily" view scans a configured report directory for `YYYY-MM-DD.md` files and renders them (with the LLM summary) by date — read the Hermes-generated reports without leaving the app |
+| **Content-time sorting** | Session and project lists now sort by the parsed content timestamp (`last_message_time`) instead of file mtime, so migrating or editing JSONL files no longer collapses every session to "just now" |
+| **Cleanup-period warning** | On startup, warns if Claude Code's `cleanupPeriodDays` is low (default 30) so you know old sessions are being auto-deleted and can raise it to preserve history |
 
 ### New in v1.18.0
 
