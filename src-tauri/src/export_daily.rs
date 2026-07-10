@@ -823,7 +823,18 @@ fn render_markdown(
     let total_sessions: usize = entries.len();
     let total_tokens: u64 = entries.iter().map(|e| e.tokens).sum();
     let project_count = groups.len();
-    let active_hours = (agg.total_active_minutes as f64) / 60.0;
+    // Active hours = count of local-hour buckets that saw any tokens. This
+    // dedupes overlapping/long sessions (a 3h session with two messages no
+    // longer counts as 3h; only the hours that actually had activity do).
+    // Falls back to the naive span sum only if hourly buckets are all empty.
+    let active_hours = {
+        let bucketed = agg.hourly_tokens.iter().filter(|t| **t > 0).count();
+        if bucketed > 0 {
+            bucketed as f64
+        } else {
+            (agg.total_active_minutes as f64) / 60.0
+        }
+    };
 
     let mut out = String::new();
     out.push_str(&format!("# AI 工作日报 · {target_date}\n\n"));
@@ -846,9 +857,18 @@ fn render_markdown(
 
     for (project_name, rows) in &groups {
         let project_tokens: u64 = rows.iter().map(|r| r.tokens).sum();
-        let project_minutes: u64 = rows.iter().map(|r| r.duration_minutes).sum();
+        // Project span = earliest first → latest last across its sessions, so
+        // overlapping/parallel sessions don't inflate the number (summing each
+        // session's span would report 50h+ for one project in a single day).
+        let project_minutes: u64 = rows
+            .iter()
+            .map(|r| r.first_time_local)
+            .min()
+            .zip(rows.iter().map(|r| r.last_time_local).max())
+            .map(|(first, last)| (last - first).num_minutes().max(0) as u64)
+            .unwrap_or(0);
         out.push_str(&format!(
-            "\n## {}  ({} sessions · {} tok · 耗时 {})\n",
+            "\n## {}  ({} sessions · {} tok · 跨度 {})\n",
             project_name,
             rows.len(),
             format_readable_tokens(project_tokens),
