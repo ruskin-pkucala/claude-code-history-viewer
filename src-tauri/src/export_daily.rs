@@ -52,11 +52,15 @@ struct DailyEntry {
     title: String,
     tokens: u64,
     messages: usize,
-    /// Wall-clock minutes between first and last message. lazy: naive span, not
-    /// active-typing time — a 3h gap with two messages counts as 180min.
-    /// Upgrade trigger: if this misleads the "活跃 X 小时" total, switch to
-    /// hour-bucketed active time.
+    /// Active-time minutes derived from hour buckets: each local hour that saw
+    /// any token usage counts as 60 min. This avoids the "25h" inflation from
+    /// cross-midnight sessions whose first→last span covers an entire day.
+    /// Granularity is hourly (a 10:00–10:05 session reports 60 min, not 5 min),
+    /// which is acceptable for a daily personal report.
     duration_minutes: u64,
+    /// Which local hours had token activity. Used to compute `duration_minutes`
+    /// and to merge correctly in `merge_into` (bitwise OR, then popcount × 60).
+    hour_buckets: [bool; 24],
     /// Which provider produced this entry (claude / codex / ...). Drives the
     /// source-mix chart.
     provider: String,
@@ -72,9 +76,8 @@ struct DailyAggregates {
     provider_tokens: HashMap<String, u64>,
     /// model name -> token sum (only assistant messages carry `model`).
     model_tokens: HashMap<String, u64>,
-    /// Sum of every entry's `duration_minutes`. lazy: double-counts overlapping
-    /// sessions; the headline calls this "活跃 X 小时" but it is really
-    /// "session span sum". Good enough for a single-day personal report.
+    /// Sum of every entry's `duration_minutes` (hour-bucketed). Used as a
+    /// fallback for the headline when hourly token buckets are empty.
     total_active_minutes: u64,
 }
 
@@ -558,8 +561,6 @@ fn build_entry_from_messages(
     let first_local = parse_timestamp_utc(&stats.first_message_time)
         .map(|t| t.with_timezone(&Local))
         .unwrap_or(last_local);
-    let duration_minutes = (last_local - first_local).num_minutes().max(0) as u64;
-
     let title = extract_session_title(&stats, messages);
 
     // Second pass: bucket this session's tokens by local hour and by model,
@@ -567,6 +568,7 @@ fn build_entry_from_messages(
     // inclusion rules (meta/sidechain) are already reflected in the messages
     // slice we received.
     let mut agg = DailyAggregates::default();
+    let mut hour_buckets = [false; 24];
     for m in messages {
         let Some(usage) = m.usage.as_ref() else {
             continue;
@@ -576,13 +578,20 @@ fn build_entry_from_messages(
             continue;
         }
         if let Some(dt) = parse_timestamp_utc(&m.timestamp) {
-            let hour = dt.with_timezone(&Local).time().hour() as usize;
+            let local = dt.with_timezone(&Local);
+            let hour = local.time().hour() as usize;
             agg.hourly_tokens[hour] += toks;
+            hour_buckets[hour] = true;
         }
         if let Some(model) = m.model.as_ref() {
             *agg.model_tokens.entry(model.clone()).or_default() += toks;
         }
     }
+    // Duration from hour buckets: each hour with token activity counts as 60 min.
+    // This avoids cross-midnight inflation (a session from 23:00 to 02:00 reports
+    // 3h, not 27h). Granularity is hourly, acceptable for a daily report.
+    let active_hour_count = hour_buckets.iter().filter(|&&b| b).count() as u64;
+    let duration_minutes = active_hour_count * 60;
     agg.total_active_minutes = duration_minutes;
 
     let entry = DailyEntry {
@@ -593,6 +602,7 @@ fn build_entry_from_messages(
         tokens: stats.total_tokens,
         messages: stats.message_count,
         duration_minutes,
+        hour_buckets,
         // Provider is stamped by `collect_entries`, which is the only caller
         // that knows which spec this entry came from.
         provider: String::new(),
@@ -848,7 +858,7 @@ fn render_markdown(
     out.push_str("\n---\n\n");
 
     out.push_str(&format!(
-        "**总览**：{} 个 session · {} 个项目 · {} tokens · 活跃 {:.1} 小时\n",
+        "**总览**：{} 个 session · {} 个项目 · {} tokens · 覆盖 {:.1} 小时\n",
         total_sessions,
         project_count,
         format_readable_tokens(total_tokens),
@@ -857,18 +867,17 @@ fn render_markdown(
 
     for (project_name, rows) in &groups {
         let project_tokens: u64 = rows.iter().map(|r| r.tokens).sum();
-        // Project span = earliest first → latest last across its sessions, so
-        // overlapping/parallel sessions don't inflate the number (summing each
-        // session's span would report 50h+ for one project in a single day).
-        let project_minutes: u64 = rows
-            .iter()
-            .map(|r| r.first_time_local)
-            .min()
-            .zip(rows.iter().map(|r| r.last_time_local).max())
-            .map(|(first, last)| (last - first).num_minutes().max(0) as u64)
-            .unwrap_or(0);
+        // Project active time = union of hour buckets across its sessions,
+        // then popcount × 60. Same granularity as session-level duration.
+        let mut project_buckets = [false; 24];
+        for r in rows {
+            for (i, &b) in r.hour_buckets.iter().enumerate() {
+                project_buckets[i] = project_buckets[i] || b;
+            }
+        }
+        let project_minutes: u64 = project_buckets.iter().filter(|&&b| b).count() as u64 * 60;
         out.push_str(&format!(
-            "\n## {}  ({} sessions · {} tok · 跨度 {})\n",
+            "\n## {}  ({} sessions · {} tok · 活跃 {})\n",
             project_name,
             rows.len(),
             format_readable_tokens(project_tokens),
@@ -963,9 +972,11 @@ fn merge_into(dst: &mut DailyEntry, src: &DailyEntry) {
     dst.last_time_local = dst.last_time_local.max(src.last_time_local);
     dst.tokens += src.tokens;
     dst.messages += src.messages;
-    dst.duration_minutes = (dst.last_time_local - dst.first_time_local)
-        .num_minutes()
-        .max(0) as u64;
+    // Merge hour buckets (bitwise OR) and recompute duration from the union.
+    for (i, &b) in src.hour_buckets.iter().enumerate() {
+        dst.hour_buckets[i] = dst.hour_buckets[i] || b;
+    }
+    dst.duration_minutes = dst.hour_buckets.iter().filter(|&&b| b).count() as u64 * 60;
     dst.title = bump_dedupe_count(&dst.title, &src.title);
 }
 
@@ -1236,6 +1247,10 @@ mod tests {
     /// and an explicit provider, to keep chart/dedup tests terse.
     fn entry_at(project: &str, hour: u32, title: &str, tokens: u64) -> DailyEntry {
         let t = Local.with_ymd_and_hms(2026, 7, 9, hour, 0, 0).unwrap();
+        let mut buckets = [false; 24];
+        if hour < 24 {
+            buckets[hour as usize] = true;
+        }
         DailyEntry {
             project_name: project.into(),
             first_time_local: t,
@@ -1243,7 +1258,8 @@ mod tests {
             title: title.into(),
             tokens,
             messages: 1,
-            duration_minutes: 0,
+            duration_minutes: if hour < 24 { 60 } else { 0 },
+            hour_buckets: buckets,
             provider: "claude".into(),
         }
     }
@@ -1501,14 +1517,53 @@ mod tests {
     }
 
     #[test]
-    fn duration_is_first_to_last_message_span() {
-        // 10:00 → 10:30 = 30 minutes.
+    fn duration_is_hour_bucketed_not_wall_clock_span() {
+        // UTC 10:00 → 10:30 in +08 = local 18:00 → 18:30, both in hour bucket 18,
+        // so duration = 1 bucket × 60 = 60 min (not the wall-clock 30-min span).
         let target = NaiveDate::from_ymd_opt(2026, 7, 9).unwrap();
         let early = msg("2026-07-09T10:00:00Z", "user", None);
         let late = msg("2026-07-09T10:30:00Z", "assistant", Some(usage_pair(5, 10)));
         let (entry, _agg) =
             build_entry_from_messages("s", "proj", None, &[early, late], target).unwrap();
-        assert_eq!(entry.duration_minutes, 30);
+        assert_eq!(entry.duration_minutes, 60);
+        // UTC 10:30 in +08 = local 18:30 → bucket 18
+        assert!(entry.hour_buckets[18]);
+        assert!(!entry.hour_buckets[19]);
+    }
+
+    #[test]
+    fn cross_midnight_session_duration_uses_same_day_buckets_only() {
+        // Session with messages at local 08:30 and 09:45 on the target date.
+        // UTC 00:30/01:45 in +08 = local 08:30/09:45 → buckets 8 and 9.
+        // Duration = 2 buckets × 60 = 120 min.
+        let target = NaiveDate::from_ymd_opt(2026, 7, 10).unwrap();
+        let m0 = msg(
+            "2026-07-10T00:30:00Z",
+            "assistant",
+            Some(usage_pair(10, 20)),
+        );
+        let m1 = msg("2026-07-10T01:45:00Z", "assistant", Some(usage_pair(5, 10)));
+        let (entry, _agg) =
+            build_entry_from_messages("s", "proj", None, &[m0, m1], target).unwrap();
+        // Local hours 8 and 9 → 2 buckets × 60 = 120 min.
+        assert_eq!(entry.duration_minutes, 120);
+        assert!(entry.hour_buckets[8]);
+        assert!(entry.hour_buckets[9]);
+    }
+
+    #[test]
+    fn merge_preserves_hour_bucket_union() {
+        // Two sessions: one active at hours 8-9, another at hours 14-15.
+        // After merge, the union should cover hours 8, 9, 14, 15 → 4 × 60 = 240 min.
+        let mut a = entry_at("p", 8, "task", 100);
+        a.hour_buckets[9] = true;
+        a.duration_minutes = 120;
+        let mut b = entry_at("p", 14, "task", 200);
+        b.hour_buckets[15] = true;
+        b.duration_minutes = 120;
+        merge_into(&mut a, &b);
+        assert_eq!(a.duration_minutes, 240);
+        assert!(a.hour_buckets[8] && a.hour_buckets[9] && a.hour_buckets[14] && a.hour_buckets[15]);
     }
 
     // ---- charts (改动 2) ---------------------------------------------------
