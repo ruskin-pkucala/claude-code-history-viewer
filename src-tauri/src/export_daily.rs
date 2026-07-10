@@ -717,12 +717,17 @@ fn is_low_quality_title(text: &str) -> bool {
     if trimmed.starts_with('#') || trimmed.starts_with('>') {
         return true;
     }
-    // Pure error stack ("Error: ...", "... error: ...").
+    // Pure error stack ("Error: ...", "... error: ...", "API Error: ...").
     if trimmed.starts_with("Error")
         || trimmed.starts_with("error:")
+        || trimmed.contains("API Error")
         || trimmed.contains(" error:")
         || trimmed.contains("Traceback (most recent call last)")
     {
+        return true;
+    }
+    // Claude auth failures surfaced as user/assistant text ("Please run /login").
+    if trimmed.starts_with("Please run /login") {
         return true;
     }
     // Path-like: "/usr/local/bin/..." or "C:\\Users\\..." as the whole text.
