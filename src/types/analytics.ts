@@ -16,7 +16,7 @@ export type RecentEditsPagination = RecentEditsPaginationState;
 /**
  * Analytics 뷰 타입
  */
-export type AnalyticsView = 'messages' | 'tokenStats' | 'analytics' | 'recentEdits' | 'settings' | 'board' | 'archive' | 'dailyReports';
+export type AnalyticsView = 'messages' | 'tokenStats' | 'analytics' | 'recentEdits' | 'settings' | 'board' | 'archive' | 'dailyReports' | 'tasks';
 export type AnalyticsViewType = AnalyticsView;
 
 /**
@@ -132,6 +132,7 @@ export interface UseAnalyticsReturn {
     switchToBoard: () => Promise<void>;
     switchToArchive: () => void;
     switchToDailyReports: () => void;
+    switchToTasks: () => Promise<void>;
     setStatsMode: (mode: StatsMode, options?: { isViewingGlobalStats?: boolean }) => Promise<void>;
     setMetricMode: (mode: MetricMode) => void;
     refreshAnalytics: () => Promise<void>;
@@ -148,6 +149,7 @@ export interface UseAnalyticsReturn {
     isBoardView: boolean;
     isArchiveView: boolean;
     isDailyReportsView: boolean;
+    isTasksView: boolean;
     hasAnyError: boolean;
     isLoadingAnalytics: boolean;
     isLoadingTokenStats: boolean;

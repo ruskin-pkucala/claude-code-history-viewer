@@ -7,6 +7,7 @@
  */
 
 import { useCallback } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { PhaseSegment, Phase } from './types';
 import { HarnessBadges } from './HarnessBadges';
 
@@ -36,6 +37,7 @@ function PhaseRow({
   segment: PhaseSegment;
   onNavigate: (uuid: string) => void;
 }) {
+  const { t } = useTranslation();
   const handleClick = useCallback(() => {
     onNavigate(segment.leadUuid);
   }, [onNavigate, segment.leadUuid]);
@@ -47,7 +49,7 @@ function PhaseRow({
       role="button"
       tabIndex={0}
       onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') handleClick(); }}
-      aria-label={`跳转到${segment.phase}阶段: ${segment.summary}`}
+      aria-label={t('session.taskBoard.jumpToPhase', { phase: segment.phase, summary: segment.summary })}
     >
       {/* 时间线圆点 */}
       <div className="flex flex-col items-center pt-1 shrink-0">
@@ -61,7 +63,7 @@ function PhaseRow({
             {segment.phase}
           </span>
           <span className="text-xs text-gray-400">
-            {segment.messageCount}条
+            {t('session.taskBoard.phaseMsgCount', { count: segment.messageCount })}
           </span>
         </div>
         {segment.summary && (

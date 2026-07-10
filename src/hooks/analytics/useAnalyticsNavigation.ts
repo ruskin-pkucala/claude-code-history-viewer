@@ -59,6 +59,21 @@ export function useAnalyticsNavigation() {
     clearAnalyticsErrors();
   }, [setAnalyticsCurrentView, clearAnalyticsErrors]);
 
+  /** 切到任务看板视图(含 messages 加载 guard) */
+  const switchToTasks = useCallback(async () => {
+    const project = useAppStore.getState().selectedProject;
+    if (!project) {
+      throw new Error(t("common.hooks.noProjectSelected"));
+    }
+    // messages 加载 guard:若 messages 空但有 selectedSession,先加载
+    const { messages, selectedSession, selectSession } = useAppStore.getState();
+    if (messages.length === 0 && selectedSession) {
+      await selectSession(selectedSession);
+    }
+    setAnalyticsCurrentView("tasks");
+    clearAnalyticsErrors();
+  }, [setAnalyticsCurrentView, clearAnalyticsErrors, t]);
+
   const switchToTokenStats = useCallback(async () => {
     const project = useAppStore.getState().selectedProject;
     if (!project) {
@@ -427,6 +442,9 @@ export function useAnalyticsNavigation() {
       case "board":
         await switchToBoard();
         break;
+      case "tasks":
+        await switchToTasks();
+        break;
       case "messages":
         break;
       case "archive":
@@ -465,6 +483,7 @@ export function useAnalyticsNavigation() {
     switchToBoard,
     switchToArchive,
     switchToDailyReports,
+    switchToTasks,
     setStatsMode,
     setMetricMode,
     refreshAnalytics,

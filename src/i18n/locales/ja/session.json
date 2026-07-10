@@ -225,5 +225,22 @@
   "session.dailyReport.loading": "レポートを読み込み中…",
   "session.dailyReport.emptyTitle": "デイリーレポートはまだありません",
   "session.dailyReport.emptyDescription": "スケジュールジョブがレポートを生成するとここに表示されます。後で再度確認するか、下記のレポートディレクトリを確認してください。",
-  "session.dailyReport.loadErrorTitle": "レポートの読み込みに失敗しました"
+  "session.dailyReport.loadErrorTitle": "レポートの読み込みに失敗しました",
+  "session.taskBoard.title": "タスクボード",
+  "session.taskBoard.description": "5段階メソドロジーのタスクビュー",
+  "session.taskBoard.navLabel": "タスク",
+  "session.taskBoard.sessionHarnessOverview": "セッション Harness 概要",
+  "session.taskBoard.noPhaseDeclaration": "このセッションにフェーズ宣言がないため、タスクボードを生成できません",
+  "session.taskBoard.switchToMessages": "メッセージに戻る",
+  "session.taskBoard.noSession": "セッションを選択してください",
+  "session.taskBoard.lowConfidence": "低",
+  "session.taskBoard.mediumConfidence": "中",
+  "session.taskBoard.mayContainMultipleTasks": "⚠ 複数タスクの可能性 — フェーズストリームを展開してください",
+  "session.taskBoard.noPhaseSuggestion": "フェーズ宣言なし — メッセージストリームを直接確認してください",
+  "session.taskBoard.messageCount": "{{count}}件メッセージ",
+  "session.taskBoard.phaseMsgCount": "{{count}}",
+  "session.taskBoard.jumpToPhase": "{{phase}}フェーズへ移動: {{summary}}",
+  "session.taskBoard.jumpToTask": "タスクへ移動: {{summary}}",
+  "session.taskBoard.expandTask": "タスク詳細を展開",
+  "session.taskBoard.collapseTask": "タスク詳細を折りたたむ"
 }

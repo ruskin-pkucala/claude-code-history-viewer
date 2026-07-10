@@ -225,5 +225,22 @@
   "session.dailyReport.loading": "正在載入日報…",
   "session.dailyReport.emptyTitle": "尚未產生每日日報",
   "session.dailyReport.emptyDescription": "排程任務產生日報後會顯示在此處。請稍後再查看，或檢查下方的日報目錄。",
-  "session.dailyReport.loadErrorTitle": "日報載入失敗"
+  "session.dailyReport.loadErrorTitle": "日報載入失敗",
+  "session.taskBoard.title": "任務看板",
+  "session.taskBoard.description": "五階段方法論任務檢視",
+  "session.taskBoard.navLabel": "任務",
+  "session.taskBoard.sessionHarnessOverview": "Session Harness 概覽",
+  "session.taskBoard.noPhaseDeclaration": "本 session 無階段宣告，無法產生任務看板",
+  "session.taskBoard.switchToMessages": "切回訊息檢視",
+  "session.taskBoard.noSession": "請先選擇一個 session",
+  "session.taskBoard.lowConfidence": "低置信",
+  "session.taskBoard.mediumConfidence": "中置信",
+  "session.taskBoard.mayContainMultipleTasks": "⚠ 可能含多任務，建議展開看階段流",
+  "session.taskBoard.noPhaseSuggestion": "無階段宣告，建議直接看訊息流",
+  "session.taskBoard.messageCount": "{{count}}條訊息",
+  "session.taskBoard.phaseMsgCount": "{{count}}",
+  "session.taskBoard.jumpToPhase": "跳轉到{{phase}}階段: {{summary}}",
+  "session.taskBoard.jumpToTask": "跳轉到任務: {{summary}}",
+  "session.taskBoard.expandTask": "展開任務詳情",
+  "session.taskBoard.collapseTask": "折疊任務詳情"
 }

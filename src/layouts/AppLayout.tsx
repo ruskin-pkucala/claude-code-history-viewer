@@ -11,6 +11,7 @@ import {
   Settings,
   Archive,
   CalendarDays,
+  LayoutList,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { LoadingSpinner } from "@/components/ui/loading";
@@ -27,6 +28,7 @@ import { SettingsManager } from "@/components/SettingsManager";
 import { SessionBoard } from "@/components/SessionBoard/SessionBoard";
 import { ArchiveManager } from "@/components/ArchiveManager";
 import { DailyReportViewer } from "@/components/DailyReportViewer";
+import { TaskBoard } from "@/components/TaskBoard/TaskBoard";
 import { BottomTabBar } from "@/components/mobile/BottomTabBar";
 import { MobileNavigatorSheet } from "@/components/mobile/MobileNavigatorSheet";
 import { Header } from "@/layouts/Header/Header";
@@ -384,6 +386,8 @@ export const AppLayout: React.FC<AppLayoutProps> = (props) => {
                       <MessageSquare className="w-5 h-5 text-accent" />
                     ) : computed.isDailyReportsView ? (
                       <CalendarDays className="w-5 h-5 text-accent" />
+                    ) : computed.isTasksView ? (
+                      <LayoutList className="w-5 h-5 text-accent" />
                     ) : (
                       <Coins className="w-5 h-5 text-accent" />
                     )}
@@ -404,7 +408,9 @@ export const AppLayout: React.FC<AppLayoutProps> = (props) => {
                                 ? t("session.board.title")
                                 : computed.isDailyReportsView
                                   ? t("session.dailyReport.title")
-                                  : t("messages.tokenStats.title")}
+                                  : computed.isTasksView
+                                    ? t("session.taskBoard.title")
+                                    : t("messages.tokenStats.title")}
                     </h2>
                     <p className="text-xs text-muted-foreground">
                       {isViewingGlobalStats
@@ -422,7 +428,9 @@ export const AppLayout: React.FC<AppLayoutProps> = (props) => {
                                 )
                               : computed.isDailyReportsView
                                 ? t("session.dailyReport.description")
-                                : selectedSession?.summary ||
+                                : computed.isTasksView
+                                  ? t("session.taskBoard.description")
+                                  : selectedSession?.summary ||
                                 t("session.summaryNotFound")}
                     </p>
                   </div>
@@ -499,6 +507,8 @@ export const AppLayout: React.FC<AppLayoutProps> = (props) => {
                 </div>
               ) : computed.isBoardView ? (
                 <SessionBoard />
+              ) : computed.isTasksView ? (
+                <TaskBoard />
               ) : computed.isRecentEditsView ? (
                 <OverlayScrollbarsComponent
                   className="h-full"

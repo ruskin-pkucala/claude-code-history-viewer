@@ -225,5 +225,22 @@
   "session.dailyReport.loading": "Loading report…",
   "session.dailyReport.emptyTitle": "No daily reports yet",
   "session.dailyReport.emptyDescription": "Reports appear here once the scheduled job generates them. Check back later or verify the report directory below.",
-  "session.dailyReport.loadErrorTitle": "Failed to load report"
+  "session.dailyReport.loadErrorTitle": "Failed to load report",
+  "session.taskBoard.title": "Task Board",
+  "session.taskBoard.description": "Five-phase methodology task view",
+  "session.taskBoard.navLabel": "Tasks",
+  "session.taskBoard.sessionHarnessOverview": "Session Harness Overview",
+  "session.taskBoard.noPhaseDeclaration": "No phase declarations in this session — cannot generate task board",
+  "session.taskBoard.switchToMessages": "Back to Messages",
+  "session.taskBoard.noSession": "Select a session first",
+  "session.taskBoard.lowConfidence": "Low",
+  "session.taskBoard.mediumConfidence": "Med",
+  "session.taskBoard.mayContainMultipleTasks": "⚠ May contain multiple tasks — expand to see phase stream",
+  "session.taskBoard.noPhaseSuggestion": "No phase declarations — view message stream directly",
+  "session.taskBoard.messageCount": "{{count}} msgs",
+  "session.taskBoard.phaseMsgCount": "{{count}}",
+  "session.taskBoard.jumpToPhase": "Jump to {{phase}} phase: {{summary}}",
+  "session.taskBoard.jumpToTask": "Jump to task: {{summary}}",
+  "session.taskBoard.expandTask": "Expand task details",
+  "session.taskBoard.collapseTask": "Collapse task details"
 }

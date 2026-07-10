@@ -15,6 +15,7 @@ export function useAnalyticsComputed() {
       isBoardView: analytics.currentView === "board",
       isArchiveView: analytics.currentView === "archive",
       isDailyReportsView: analytics.currentView === "dailyReports",
+      isTasksView: analytics.currentView === "tasks",
       hasAnyError: !!(
         analytics.projectSummaryError ||
         analytics.sessionComparisonError ||

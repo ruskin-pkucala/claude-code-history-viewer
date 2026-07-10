@@ -8,6 +8,7 @@
  */
 
 import { useMemo, useCallback } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useAppStore } from '@/store/useAppStore';
 import type { ClaudeMessage } from '@/types';
 import { extractTaskLabels } from './helpers/extractTaskLabels';
@@ -59,9 +60,10 @@ function aggregateSessionHarness(tasks: SessionTask[]): HarnessUsage {
 
 /** session 级 harness 概览条 */
 function SessionHarnessOverview({ harness }: { harness: HarnessUsage }) {
+  const { t } = useTranslation();
   return (
     <div className="bg-white rounded-lg shadow-sm border border-gray-200 px-4 py-3 mb-4">
-      <h2 className="text-xs font-medium text-gray-500 mb-2">Session Harness 概览</h2>
+      <h2 className="text-xs font-medium text-gray-500 mb-2">{t('session.taskBoard.sessionHarnessOverview')}</h2>
       <HarnessBadges harness={harness} />
     </div>
   );
@@ -69,16 +71,17 @@ function SessionHarnessOverview({ harness }: { harness: HarnessUsage }) {
 
 /** 空状态:无阶段声明 */
 function EmptyState({ onSwitchToMessages }: { onSwitchToMessages: () => void }) {
+  const { t } = useTranslation();
   return (
     <div className="flex flex-col items-center justify-center py-16 text-center">
       <p className="text-gray-500 text-sm mb-4">
-        本 session 无阶段声明,无法生成任务看板
+        {t('session.taskBoard.noPhaseDeclaration')}
       </p>
       <button
         className="px-4 py-2 text-sm bg-gray-100 text-gray-700 rounded hover:bg-gray-200 transition-colors"
         onClick={onSwitchToMessages}
       >
-        切回消息视图
+        {t('session.taskBoard.switchToMessages')}
       </button>
     </div>
   );
@@ -86,9 +89,10 @@ function EmptyState({ onSwitchToMessages }: { onSwitchToMessages: () => void }) 
 
 /** 空状态:未选择 session */
 function NoSessionState() {
+  const { t } = useTranslation();
   return (
     <div className="flex flex-col items-center justify-center py-16 text-center">
-      <p className="text-gray-400 text-sm">请先选择一个 session</p>
+      <p className="text-gray-400 text-sm">{t('session.taskBoard.noSession')}</p>
     </div>
   );
 }

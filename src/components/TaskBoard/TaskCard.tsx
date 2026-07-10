@@ -7,6 +7,7 @@
  */
 
 import { useState, useCallback } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { SessionTask, Phase } from './types';
 import { LOW_CONFIDENCE_MSG_THRESHOLD } from './types';
 import { HarnessBadges } from './HarnessBadges';
@@ -36,11 +37,12 @@ function extractVisitedPhases(phases: SessionTask['phases']): Phase[] {
 
 /** 置信度徽标 */
 function ConfidenceBadge({ confidence }: { confidence: SessionTask['confidence'] }) {
+  const { t } = useTranslation();
   if (confidence === 'high') return null;
 
   const isLow = confidence === 'low';
   const colorClass = isLow ? 'text-red-600 bg-red-50' : 'text-amber-600 bg-amber-50';
-  const label = isLow ? '低置信' : '中置信';
+  const label = isLow ? t('session.taskBoard.lowConfidence') : t('session.taskBoard.mediumConfidence');
 
   return (
     <span className={`inline-flex items-center gap-1 text-xs rounded px-1.5 py-0.5 ${colorClass}`}>
@@ -77,6 +79,7 @@ export function TaskCard({
   task: SessionTask;
   onNavigate: (uuid: string) => void;
 }) {
+  const { t } = useTranslation();
   const [expanded, setExpanded] = useState(false);
 
   const handleTitleClick = useCallback(() => {
@@ -100,7 +103,7 @@ export function TaskCard({
         role="button"
         tabIndex={0}
         onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') handleTitleClick(); }}
-        aria-label={`跳转到任务: ${task.summary}`}
+        aria-label={t('session.taskBoard.jumpToTask', { summary: task.summary })}
       >
         <h3 className="text-sm font-medium text-gray-900 truncate">{task.summary}</h3>
       </div>
@@ -113,11 +116,11 @@ export function TaskCard({
         tabIndex={0}
         onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') handleCardClick(); }}
         aria-expanded={expanded}
-        aria-label={`${expanded ? '折叠' : '展开'}任务详情`}
+        aria-label={expanded ? t('session.taskBoard.collapseTask') : t('session.taskBoard.expandTask')}
       >
         {/* 元信息行 */}
         <div className="flex items-center gap-2 flex-wrap mt-1">
-          <span className="text-xs text-gray-400">{task.messageCount}条消息</span>
+          <span className="text-xs text-gray-400">{t('session.taskBoard.messageCount', { count: task.messageCount })}</span>
           <ConfidenceBadge confidence={task.confidence} />
         </div>
 
@@ -134,14 +137,14 @@ export function TaskCard({
         {/* low 置信度 + 大消息数警告 */}
         {showLowWarning && (
           <p className="text-xs text-red-500 mt-2">
-            {'⚠'}可能含多任务,建议展开看阶段流
+            {t('session.taskBoard.mayContainMultipleTasks')}
           </p>
         )}
 
         {/* 无阶段声明兜底 */}
         {task.phases.length === 0 && (
           <p className="text-xs text-gray-400 mt-2">
-            无阶段声明,建议直接看消息流
+            {t('session.taskBoard.noPhaseSuggestion')}
           </p>
         )}
 

@@ -225,5 +225,22 @@
   "session.dailyReport.loading": "正在加载日报…",
   "session.dailyReport.emptyTitle": "尚未生成每日日报",
   "session.dailyReport.emptyDescription": "定时任务生成日报后会显示在此处。请稍后再来，或检查下方的日报目录。",
-  "session.dailyReport.loadErrorTitle": "日报加载失败"
+  "session.dailyReport.loadErrorTitle": "日报加载失败",
+  "session.taskBoard.title": "任务看板",
+  "session.taskBoard.description": "五阶段方法论任务视图",
+  "session.taskBoard.navLabel": "任务",
+  "session.taskBoard.sessionHarnessOverview": "Session Harness 概览",
+  "session.taskBoard.noPhaseDeclaration": "本 session 无阶段声明，无法生成任务看板",
+  "session.taskBoard.switchToMessages": "切回消息视图",
+  "session.taskBoard.noSession": "请先选择一个 session",
+  "session.taskBoard.lowConfidence": "低置信",
+  "session.taskBoard.mediumConfidence": "中置信",
+  "session.taskBoard.mayContainMultipleTasks": "⚠ 可能含多任务，建议展开看阶段流",
+  "session.taskBoard.noPhaseSuggestion": "无阶段声明，建议直接看消息流",
+  "session.taskBoard.messageCount": "{{count}}条消息",
+  "session.taskBoard.phaseMsgCount": "{{count}}",
+  "session.taskBoard.jumpToPhase": "跳转到{{phase}}阶段: {{summary}}",
+  "session.taskBoard.jumpToTask": "跳转到任务: {{summary}}",
+  "session.taskBoard.expandTask": "展开任务详情",
+  "session.taskBoard.collapseTask": "折叠任务详情"
 }

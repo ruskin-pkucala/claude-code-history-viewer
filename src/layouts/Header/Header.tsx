@@ -11,6 +11,7 @@ import {
   Search,
   Archive,
   CalendarDays,
+  LayoutList,
 } from "lucide-react";
 
 import { TooltipButton } from "@/shared/TooltipButton";
@@ -310,6 +311,21 @@ export const Header = ({ analyticsActions, analyticsComputed, updater }: HeaderP
                 analyticsActions.switchToMessages();
               } else {
                 analyticsActions.switchToDailyReports();
+              }
+            }}
+          />
+
+          {/* Task Board — five-phase methodology view */}
+          <NavButton
+            icon={LayoutList}
+            label={t("session.taskBoard.navLabel")}
+            isActive={computed.isTasksView}
+            disabled={!selectedProject}
+            onClick={() => {
+              if (computed.isTasksView) {
+                analyticsActions.switchToMessages();
+              } else {
+                analyticsActions.switchToTasks();
               }
             }}
           />
