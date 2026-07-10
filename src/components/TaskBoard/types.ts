@@ -77,8 +77,10 @@ export interface MessageTag {
     /** user 文本 <command-name>/(\S+) 提取 */
     slashCommand: string | null;
   };
-  /** type=user 且 content 有真实文本(非纯 tool_result) */
+  /** type=user 且 content 有真实文本(非纯 tool_result/IDE 事件/notification) */
   isRealUserTurn: boolean;
+  /** type=user 时,过滤后的真实文本(排除 IDE 事件/notification 等);非 user 或无真实文本 → 空字符串 */
+  userText: string;
   /** 与前一条消息的时间间隔(分钟);首条或解析失败 → 0 */
   timeGapMin: number;
 }
@@ -93,6 +95,8 @@ export interface PhaseSegment {
   /** 该段 harness(从 tags 聚合) */
   harness: HarnessUsage;
   leadUuid: string;
+  /** true = 由工具密度启发式推断(无阶段声明),UI 用虚线圆点区分 */
+  inferred?: boolean;
 }
 
 /** 任务卡(骨架B,启发式粗任务,带置信度) */

@@ -51,16 +51,16 @@ function PhaseRow({
       onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') handleClick(); }}
       aria-label={t('session.taskBoard.jumpToPhase', { phase: segment.phase, summary: segment.summary })}
     >
-      {/* 时间线圆点 */}
+      {/* 时间线圆点:推断阶段用虚线边框 */}
       <div className="flex flex-col items-center pt-1 shrink-0">
-        <div className={`w-2.5 h-2.5 rounded-full ${PHASE_COLORS[segment.phase]}`} />
+        <div className={`w-2.5 h-2.5 rounded-full ${segment.inferred ? 'border-2 border-dashed ' + PHASE_COLORS[segment.phase] : PHASE_COLORS[segment.phase]}`} />
       </div>
 
       {/* 内容 */}
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2">
-          <span className={`text-xs font-medium ${PHASE_TEXT_COLORS[segment.phase]}`}>
-            {segment.phase}
+          <span className={`text-xs font-medium ${PHASE_TEXT_COLORS[segment.phase]} ${segment.inferred ? 'italic' : ''}`}>
+            {segment.phase}{segment.inferred ? `(${t('session.taskBoard.inferredPhase')})` : ''}
           </span>
           <span className="text-xs text-gray-400">
             {t('session.taskBoard.phaseMsgCount', { count: segment.messageCount })}

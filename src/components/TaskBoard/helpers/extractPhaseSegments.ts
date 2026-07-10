@@ -3,8 +3,7 @@
  *
  * 在 SessionTask 区间内,按连续相同 phase 声明折叠成 PhaseSegment[]。
  * 无声明的区间归入前一段的延续(兜底)。
- * 骨架A 高准确率(声明是 assistant 显式打的),兜底 B 层不准的问题。
- * 设计依据见 .planning/2026-07-10-task-board-two-layer/task_plan.md Step3 算法节。
+ * 无任何声明时,用工具密度启发式推断伪阶段(inferred=true)。
  */
 
 import type { ClaudeMessage } from '@/types';
@@ -67,7 +66,7 @@ function extractSegmentSummary(
   }
   // 无声明的段:取首条 assistant 文本
   for (let i = startIdx; i <= endIdx; i++) {
-    if (tags[i]!.phase !== null && i < messages.length) continue; // 已试过
+    if (tags[i]!.phase !== null && i < messages.length) continue;
     if (i < messages.length) {
       const text = extractClaudeMessageContent(messages[i]!);
       if (text) return text.slice(0, SUMMARY_MAX_LEN);
@@ -84,11 +83,72 @@ function findLeadUuid(tags: MessageTag[], startIdx: number): string {
   return tags[startIdx]!.uuid;
 }
 
+/** 判断 assistant 消息是否有工具调用(用于推断阶段) */
+function hasToolUse(msg: ClaudeMessage): boolean {
+  if (msg.type !== 'assistant') return false;
+  const content = msg.content;
+  if (!Array.isArray(content)) return false;
+  return content.some(b => b.type === 'tool_use');
+}
+
+/**
+ * 无阶段声明时,用工具密度启发式推断伪阶段。
+ * 规则:连续 assistant 无 tool_use → 理解;有工具调用 → 执行;commit → 落盘。
+ * 标记 inferred=true,UI 用虚线圆点区分。
+ */
+function inferPhasesFromToolDensity(
+  tags: MessageTag[], messages: ClaudeMessage[], startIdx: number, endIdx: number,
+): PhaseSegment[] {
+  const segments: { phase: Phase; startIdx: number; endIdx: number }[] = [];
+  let currentPhase: Phase | null = null;
+  let segStart = startIdx;
+
+  for (let i = startIdx; i <= endIdx; i++) {
+    let inferredPhase: Phase;
+
+    if (tags[i]!.toolSignals.isCommit) {
+      inferredPhase = '落盘';
+    } else if (messages[i]?.type === 'assistant' && hasToolUse(messages[i]!)) {
+      inferredPhase = '执行';
+    } else if (messages[i]?.type === 'assistant') {
+      inferredPhase = '理解';
+    } else {
+      // user/system 消息:继承前一段,不触发分段
+      continue;
+    }
+
+    if (inferredPhase !== currentPhase) {
+      if (currentPhase !== null) {
+        segments.push({ phase: currentPhase, startIdx: segStart, endIdx: i - 1 });
+      }
+      currentPhase = inferredPhase;
+      segStart = i;
+    }
+  }
+
+  // 最后一组
+  if (currentPhase !== null) {
+    segments.push({ phase: currentPhase, startIdx: segStart, endIdx: endIdx });
+  }
+
+  // 构造 PhaseSegment,标记 inferred
+  return segments.map(g => ({
+    phase: g.phase,
+    startIdx: g.startIdx,
+    endIdx: g.endIdx,
+    messageCount: g.endIdx - g.startIdx + 1,
+    summary: extractSegmentSummary(tags, messages, g.startIdx, g.endIdx),
+    harness: aggregateHarness(tags, g.startIdx, g.endIdx),
+    leadUuid: findLeadUuid(tags, g.startIdx),
+    inferred: true,
+  }));
+}
+
 /**
  * 在 task 区间内按阶段声明折叠成 PhaseSegment[]。纯函数,无副作用。
  * 连续相同 phase 的 tag 归入同一段;无 phase 的 tag 归入前一段的延续。
  * 若首个 tag 无 phase,归入首个出现的 phase(前向查找)。
- * 若整个区间无 phase,返回空数组(由 TaskCard 层兜底)。
+ * 若整个区间无 phase,用工具密度推断伪阶段。
  */
 export function extractPhaseSegments(
   tags: MessageTag[], messages: ClaudeMessage[], startIdx: number, endIdx: number,
@@ -102,8 +162,10 @@ export function extractPhaseSegments(
     if (phase) phasePositions.push({ idx: i, phase });
   }
 
-  // 无任何声明 → 空数组
-  if (phasePositions.length === 0) return [];
+  // 无任何声明 → 用工具密度推断伪阶段
+  if (phasePositions.length === 0) {
+    return inferPhasesFromToolDensity(tags, messages, startIdx, endIdx);
+  }
 
   // 按连续相同 phase 分组
   const groups: { phase: Phase; startIdx: number; endIdx: number }[] = [];
@@ -116,7 +178,6 @@ export function extractPhaseSegments(
       currentGroup.endIdx = pos.idx;
     } else {
       // 阶段切换:落盘当前组,开新组
-      // 新组 startIdx = 上一组 endIdx + 1(中间无声明的 tag 归入上一组)
       currentGroup.endIdx = pos.idx - 1;
       groups.push(currentGroup);
       currentGroup = { phase: pos.phase, startIdx: pos.idx, endIdx: pos.idx };

@@ -242,5 +242,6 @@
   "session.taskBoard.jumpToPhase": "Jump to {{phase}} phase: {{summary}}",
   "session.taskBoard.jumpToTask": "Jump to task: {{summary}}",
   "session.taskBoard.expandTask": "Expand task details",
-  "session.taskBoard.collapseTask": "Collapse task details"
+  "session.taskBoard.collapseTask": "Collapse task details",
+  "session.taskBoard.inferredPhase": "inferred"
 }

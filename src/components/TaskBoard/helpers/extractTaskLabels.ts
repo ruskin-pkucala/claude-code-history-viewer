@@ -74,16 +74,55 @@ function extractSlashCommand(msg: ClaudeUserMessage): string | null {
   return match ? `/${match[1]}` : null;
 }
 
-/** 判定 user 消息是否为真实输入(非纯 tool_result) */
+/** 类型守卫:判断 ContentItem 是否为 TextContent */
+function isTextContent(b: ContentItem): b is Extract<ContentItem, { type: 'text' }> {
+  return b.type === 'text';
+}
+
+/** 判定 user 消息是否为真实输入(非纯 tool_result/IDE 事件/notification) */
 function isRealUserTurnMsg(msg: ClaudeUserMessage): boolean {
   const content = msg.content;
-  // string content = 真实输入
-  if (typeof content === 'string') return content.trim().length > 0;
-  // array:需含至少一个 text block 且非空
+  if (typeof content === 'string') {
+    const t = content.trim();
+    if (t.length === 0) return false;
+    if (t.startsWith('<command-') || t.includes('<task-notification>') || t.startsWith('<ide_') || t.startsWith('<local-command-')) return false;
+    return true;
+  }
   if (Array.isArray(content)) {
-    return content.some(b => b.type === 'text' && typeof b.text === 'string' && b.text.trim().length > 0);
+    return content.some(b =>
+      isTextContent(b) &&
+      b.text.trim().length > 0 &&
+      !b.text.trim().startsWith('<command-') &&
+      !b.text.trim().includes('<task-notification>') &&
+      !b.text.trim().startsWith('<ide_') &&
+      !b.text.trim().startsWith('<local-command-')
+    );
   }
   return false;
+}
+
+/** 提取 user 消息的真实文本(过滤 IDE 事件/notification 等,拼接剩余 text block) */
+function extractRealUserText(msg: ClaudeUserMessage): string {
+  const content = msg.content;
+  if (typeof content === 'string') {
+    const t = content.trim();
+    if (t.startsWith('<command-') || t.includes('<task-notification>') || t.startsWith('<ide_') || t.startsWith('<local-command-')) return '';
+    return t;
+  }
+  if (Array.isArray(content)) {
+    const parts = content
+      .filter(b =>
+        isTextContent(b) &&
+        b.text.trim().length > 0 &&
+        !b.text.trim().startsWith('<command-') &&
+        !b.text.trim().includes('<task-notification>') &&
+        !b.text.trim().startsWith('<ide_') &&
+        !b.text.trim().startsWith('<local-command-')
+      )
+      .map(b => (b as Extract<ContentItem, { type: 'text' }>).text.trim());
+    return parts.join(' ');
+  }
+  return '';
 }
 
 /** 计算与前一条消息的时间间隔(分钟) */
@@ -164,6 +203,7 @@ function buildTag(msg: ClaudeMessage, idx: number, prev: ClaudeMessage | null): 
   let phase: Phase | null = null;
   let toolSignals: MessageTag['toolSignals'];
   let isRealUserTurn = false;
+  let userText = '';
 
   if (msg.type === 'assistant') {
     phase = extractPhase(content);
@@ -171,6 +211,7 @@ function buildTag(msg: ClaudeMessage, idx: number, prev: ClaudeMessage | null): 
   } else if (msg.type === 'user') {
     toolSignals = buildUserToolSignals(msg);
     isRealUserTurn = isRealUserTurnMsg(msg);
+    userText = extractRealUserText(msg);
   } else {
     toolSignals = buildEmptyToolSignals();
   }
@@ -181,6 +222,7 @@ function buildTag(msg: ClaudeMessage, idx: number, prev: ClaudeMessage | null): 
     phase,
     toolSignals,
     isRealUserTurn,
+    userText,
     timeGapMin: computeTimeGapMin(msg, prev),
   };
 }

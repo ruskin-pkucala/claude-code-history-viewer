@@ -242,5 +242,6 @@
   "session.taskBoard.jumpToPhase": "{{phase}} 단계로 이동: {{summary}}",
   "session.taskBoard.jumpToTask": "작업으로 이동: {{summary}}",
   "session.taskBoard.expandTask": "작업 상세 펼치기",
-  "session.taskBoard.collapseTask": "작업 상세 접기"
+  "session.taskBoard.collapseTask": "작업 상세 접기",
+  "session.taskBoard.inferredPhase": "추정"
 }

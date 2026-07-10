@@ -105,7 +105,7 @@ export function TaskCard({
         onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') handleTitleClick(); }}
         aria-label={t('session.taskBoard.jumpToTask', { summary: task.summary })}
       >
-        <h3 className="text-sm font-medium text-gray-900 truncate">{task.summary}</h3>
+        <h3 className="text-sm font-medium text-gray-900 line-clamp-2">{task.summary}</h3>
       </div>
 
       {/* 卡片体:点击展开/折叠 */}

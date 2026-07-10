@@ -242,5 +242,6 @@
   "session.taskBoard.jumpToPhase": "跳轉到{{phase}}階段: {{summary}}",
   "session.taskBoard.jumpToTask": "跳轉到任務: {{summary}}",
   "session.taskBoard.expandTask": "展開任務詳情",
-  "session.taskBoard.collapseTask": "折疊任務詳情"
+  "session.taskBoard.collapseTask": "折疊任務詳情",
+  "session.taskBoard.inferredPhase": "推斷"
 }

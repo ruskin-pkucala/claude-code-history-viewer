@@ -242,5 +242,6 @@
   "session.taskBoard.jumpToPhase": "{{phase}}フェーズへ移動: {{summary}}",
   "session.taskBoard.jumpToTask": "タスクへ移動: {{summary}}",
   "session.taskBoard.expandTask": "タスク詳細を展開",
-  "session.taskBoard.collapseTask": "タスク詳細を折りたたむ"
+  "session.taskBoard.collapseTask": "タスク詳細を折りたたむ",
+  "session.taskBoard.inferredPhase": "推定"
 }
