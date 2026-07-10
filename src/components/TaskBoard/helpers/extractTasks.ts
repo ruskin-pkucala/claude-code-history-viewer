@@ -44,7 +44,12 @@ function isShortContinuation(text: string): boolean {
   return SHORT_CONTINUATION_RE.test(text.trim());
 }
 
-/** 找候选边界:返回每个候选的位置和信号强度 */
+/** 找候选边界:返回每个候选的位置和信号强度
+ *  核心原则:默认不切,只有明确信号才切新任务。
+ *  强信号:落盘/验证后接新 user、时间间隔>10min。
+ *  中信号:用户文本明显是新需求(非短短语,且阶段跳回理解=话题切换)。
+ *  弱信号/none:短短语、"继续"、同阶段补充 → 不切。
+ */
 function findBoundaryCandidates(tags: MessageTag[]): BoundaryCandidate[] {
   const candidates: BoundaryCandidate[] = [];
   let lastPhase: Phase | null = null;
@@ -54,33 +59,33 @@ function findBoundaryCandidates(tags: MessageTag[]): BoundaryCandidate[] {
     if (tag.phase) lastPhase = tag.phase;
     if (!tag.isRealUserTurn) continue;
 
-    // 弱信号:短短语延续 → 不切新任务
-    if (isShortContinuation(tag.userText)) {
-      continue;
-    }
-
     // 强信号:落盘/验证阶段后接新 user 真实输入 → 前任务已结束
     if (lastPhase === '落盘' || lastPhase === '验证') {
       candidates.push({ idx: i, strength: 'strong' });
       continue;
     }
 
-    // 强信号:时间间隔 >10min → 大概率新任务
+    // 强信号:时间间隔 >10min → 大概率新任务(不管文本内容)
     if (tag.timeGapMin >= TIME_GAP_STRONG_THRESHOLD_MIN) {
       candidates.push({ idx: i, strength: 'strong' });
       continue;
     }
 
-    // 弱信号:前阶段是执行/规划,且 AI 下条回复仍是同阶段 → 补充,不切
+    // 弱信号:短短语延续 → 不切新任务
+    if (isShortContinuation(tag.userText)) {
+      continue;
+    }
+
+    // 中信号:前阶段是执行/规划/理解,且 AI 下条回复跳回[理解] → 话题切换,新任务
     if (lastPhase === '执行' || lastPhase === '规划') {
       const nextPhase = findNextAssistantPhase(tags, i);
-      if (nextPhase !== null && nextPhase === lastPhase) {
+      if (nextPhase === '理解') {
+        candidates.push({ idx: i, strength: 'medium' });
         continue;
       }
     }
 
-    // 默认:中信号,切新任务
-    candidates.push({ idx: i, strength: 'medium' });
+    // 默认:不切(用户消息是当前任务的补充/确认)
   }
   return candidates;
 }

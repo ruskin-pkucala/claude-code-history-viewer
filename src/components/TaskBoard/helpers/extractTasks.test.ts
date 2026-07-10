@@ -1,9 +1,9 @@
 /**
  * extractTasks 单元测试(骨架B,启发式任务边界提取)
  *
- * 核心逻辑:用户消息 = 需求入口。每条 isRealUserTurn 默认是 medium 信号边界。
+ * 核心原则:默认不切,只有明确信号才切新任务。
  * 强信号:落盘/验证后接新 user、时间间隔>10min。
- * 弱信号:短短语延续("继续"/"ok"等)→ 不切。
+ * 中信号:阶段跳回[理解]=话题切换。
  */
 
 import { describe, it, expect } from 'vitest';
@@ -11,7 +11,6 @@ import { extractTasks } from './extractTasks';
 import type { MessageTag, Phase } from '../types';
 import type { ClaudeUserMessage } from '@/types';
 
-// 工厂:构造 MessageTag
 const BASE_TS = '2025-06-26T10:00:00.000Z';
 
 function makeTag(overrides: Partial<MessageTag> & { idx: number }): MessageTag {
@@ -52,24 +51,24 @@ describe('extractTasks', () => {
     expect(extractTasks([], [])).toEqual([]);
   });
 
-  it('单 user 消息 → 1 个任务, confidence=medium(默认信号)', () => {
+  it('单用户消息无阶段完成信号 → 1 个任务, confidence=low', () => {
     const tags = [
       makeAssistantTag(0, '理解'),
-      makeUserTag(1, true, 0, '用户输入'),
+      makeUserTag(1, true, 0, '帮我修复bug'),
       makeAssistantTag(2, '执行'),
+      makeAssistantTag(3, '验证'),
     ];
-    const tasks = extractTasks(tags, makeStubMessages(3));
+    const tasks = extractTasks(tags, makeStubMessages(4));
     expect(tasks).toHaveLength(1);
-    expect(tasks[0].confidence).toBe('medium');
-    expect(tasks[0].startIdx).toBe(1); // 首任务从首条 isRealUserTurn 开始
+    expect(tasks[0].confidence).toBe('low');
   });
 
-  it('落盘后接新 user 输入 → 强信号切 2 个任务', () => {
+  it('落盘后接新 user → 强信号切 2 个任务', () => {
     const tags = [
       makeUserTag(0, true, 0, '需求1'),
       makeAssistantTag(1, '理解'),
       makeAssistantTag(2, '落盘'),
-      makeUserTag(3, true, 1, '需求2'), // 落盘后新 user → 强信号
+      makeUserTag(3, true, 1, '新需求2'), // 落盘后 → 强信号
       makeAssistantTag(4, '理解'),
     ];
     const tasks = extractTasks(tags, makeStubMessages(5));
@@ -78,12 +77,12 @@ describe('extractTasks', () => {
     expect(tasks[1].startIdx).toBe(3);
   });
 
-  it('验证后接新 user 输入 → 强信号切 2 个任务', () => {
+  it('验证后接新 user → 强信号切 2 个任务', () => {
     const tags = [
       makeUserTag(0, true, 0, '需求1'),
       makeAssistantTag(1, '执行'),
       makeAssistantTag(2, '验证'),
-      makeUserTag(3, true, 1, '需求2'), // 验证后新 user → 强信号
+      makeUserTag(3, true, 1, '新需求2'), // 验证后 → 强信号
       makeAssistantTag(4, '理解'),
     ];
     const tasks = extractTasks(tags, makeStubMessages(5));
@@ -102,25 +101,50 @@ describe('extractTasks', () => {
     expect(tasks[1].confidence).toBe('high');
   });
 
-  it('时间间隔 <10min → 中信号切任务(默认)', () => {
+  it('时间间隔 <10min → 默认不切(同任务内补充)', () => {
     const tags = [
       makeUserTag(0, true, 0, '需求1'),
       makeAssistantTag(1, '执行'),
-      makeUserTag(2, true, 6, '需求2'), // 6min → 中信号
+      makeUserTag(2, true, 3, '补充信息'), // 3min → 不切
+      makeAssistantTag(3, '执行'),
     ];
-    const tasks = extractTasks(tags, makeStubMessages(3));
+    const tasks = extractTasks(tags, makeStubMessages(4));
+    expect(tasks).toHaveLength(1); // 不切,整个是一个任务
+  });
+
+  it('执行阶段后用户消息导致跳回理解 → 中信号切任务(话题切换)', () => {
+    const tags = [
+      makeUserTag(0, true, 0, '需求1'),
+      makeAssistantTag(1, '执行'),
+      makeUserTag(2, true, 1, '换个话题'),
+      makeAssistantTag(3, '理解'), // 跳回理解 → 话题切换
+    ];
+    const tasks = extractTasks(tags, makeStubMessages(4));
     expect(tasks).toHaveLength(2);
     expect(tasks[1].confidence).toBe('medium');
   });
 
-  it('两候选间隔 <3 条 → 合并(宁少勿碎)', () => {
+  it('执行阶段后用户消息,AI继续执行 → 不切(同任务补充)', () => {
     const tags = [
       makeUserTag(0, true, 0, '需求1'),
-      makeUserTag(1, true, 0.1, '需求2'), // 距上一候选 1 条 → 合并掉
-      makeAssistantTag(2, null),
+      makeAssistantTag(1, '执行'),
+      makeUserTag(2, true, 0.5, '注意边界条件'),
+      makeAssistantTag(3, '执行'), // 仍是执行 → 不切
     ];
-    const tasks = extractTasks(tags, makeStubMessages(3));
-    expect(tasks).toHaveLength(1); // 合并后只有 1 个任务
+    const tasks = extractTasks(tags, makeStubMessages(4));
+    expect(tasks).toHaveLength(1);
+  });
+
+  it('两候选间隔 <2 条 → 合并', () => {
+    const tags = [
+      makeUserTag(0, true, 0, '需求1'),
+      makeAssistantTag(1, '落盘'),
+      makeUserTag(2, true, 0.1, '需求2'), // 强信号
+      makeUserTag(3, true, 0.1, '需求3'), // 距上一候选 1 条 → 合并掉
+      makeAssistantTag(4, '理解'),
+    ];
+    const tasks = extractTasks(tags, makeStubMessages(5));
+    expect(tasks).toHaveLength(2); // 需求2和3合并
   });
 
   it('summary 取首条 isRealUserTurn 的 userText(截断 80 字)', () => {
@@ -131,7 +155,6 @@ describe('extractTasks', () => {
     const msgs = makeStubMessages(2);
     const tasks = extractTasks(tags, msgs);
     expect(tasks[0].summary).toBe('A'.repeat(80));
-    expect(tasks[0].summary.length).toBe(80);
   });
 
   it('harness 聚合:agentCalls 计数', () => {
@@ -170,21 +193,18 @@ describe('extractTasks', () => {
     expect(tasks[0].summary).toBe('(无用户输入)');
   });
 
-  it('多信号组合:强信号+中信号 → 正确切分', () => {
+  it('多信号组合:强+中 → 正确切分', () => {
     const tags = [
-      makeUserTag(0, true, 0, '需求1'),      // 首任务
+      makeUserTag(0, true, 0, '需求1'),
       makeAssistantTag(1, '理解'),
       makeAssistantTag(2, '落盘'),
-      makeUserTag(3, true, 0.5, '需求2'),     // 强信号(落盘后新user)
+      makeUserTag(3, true, 0.5, '需求2'),     // 强信号(落盘后)
       makeAssistantTag(4, '理解'),
-      makeAssistantTag(5, null),
-      makeAssistantTag(6, null),
-      makeAssistantTag(7, null),
-      makeAssistantTag(8, null),
-      makeUserTag(9, true, 7, '需求3'),       // 中信号(时间间隔7min)
-      makeAssistantTag(10, '执行'),
+      makeAssistantTag(5, '执行'),
+      makeUserTag(6, true, 2, '换个方向'),     // 中信号(执行→理解切换)
+      makeAssistantTag(7, '理解'),            // 跳回理解
     ];
-    const tasks = extractTasks(tags, makeStubMessages(11));
+    const tasks = extractTasks(tags, makeStubMessages(8));
     expect(tasks).toHaveLength(3);
     expect(tasks[1].confidence).toBe('high');
     expect(tasks[2].confidence).toBe('medium');
@@ -203,11 +223,23 @@ describe('extractTasks', () => {
   it('短短语延续("继续"/"ok"等)不切新任务', () => {
     const tags = [
       makeUserTag(0, true, 0, '开始实现功能'),
-      makeAssistantTag(1, null),
+      makeAssistantTag(1, '执行'),
       makeUserTag(2, true, 0.5, '继续'), // 短短语 → 不切
       makeAssistantTag(3, '执行'),
     ];
     const tasks = extractTasks(tags, makeStubMessages(4));
     expect(tasks).toHaveLength(1);
+  });
+
+  it('长间隔后的"继续"仍应切新任务(>10min)', () => {
+    const tags = [
+      makeUserTag(0, true, 0, '需求1'),
+      makeAssistantTag(1, '执行'),
+      makeUserTag(2, true, 15, '继续'), // 15min 间隔 → 强信号,即使短短语
+      makeAssistantTag(3, '理解'),
+    ];
+    const tasks = extractTasks(tags, makeStubMessages(4));
+    expect(tasks).toHaveLength(2);
+    expect(tasks[1].confidence).toBe('high');
   });
 });
