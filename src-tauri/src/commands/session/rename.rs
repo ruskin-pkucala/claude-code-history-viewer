@@ -249,6 +249,19 @@ fn reset_claude_session_file(file_path: &str) -> Result<NativeRenameResult, Stri
     })
 }
 
+/// Strip the `\\?\` verbatim-path prefix that `Path::canonicalize()` adds on
+/// Windows. Comparing a canonicalized path (prefixed) against a
+/// non-canonicalized one (e.g. from `dirs::home_dir()`) makes `starts_with`
+/// always return false on Windows, wrongly rejecting legitimate paths. This
+/// mirrors the helper duplicated in `session/mod.rs`, `claude_settings.rs`,
+/// `daily_report.rs`, and `taskdoc.rs`.
+fn strip_windows_prefix(p: &Path) -> std::path::PathBuf {
+    let s = p.to_string_lossy();
+    s.strip_prefix(r"\\?\")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| p.to_path_buf())
+}
+
 /// Validates that the file path is within the ~/.claude directory.
 /// This prevents path traversal attacks that could modify arbitrary files.
 ///
@@ -309,18 +322,27 @@ fn validate_claude_path(file_path: &str) -> Result<(), String> {
         return Err(RenameError::PermissionDenied("Invalid filename".to_string()).to_string());
     }
 
-    // Canonicalize to resolve .. components (symlinks already blocked above)
-    let canonical_path = file_path_buf
-        .canonicalize()
-        .map_err(|e| RenameError::IoError(e.to_string()).to_string())?;
+    // Canonicalize to resolve .. components (symlinks already blocked above).
+    // Strip the `\\?\` prefix Windows adds so the comparison below is
+    // like-for-like against the (also stripped) claude_dir.
+    let canonical_path = strip_windows_prefix(
+        &file_path_buf
+            .canonicalize()
+            .map_err(|e| RenameError::IoError(e.to_string()).to_string())?,
+    );
 
     // Get home directory
     let home_dir = dirs::home_dir().ok_or_else(|| {
         RenameError::IoError("Cannot determine home directory".to_string()).to_string()
     })?;
 
-    // Build the allowed claude directory path
+    // Build the allowed claude directory path. Canonicalize so a symlinked
+    // `~/.claude` (container/persistent-volume setups, #355) resolves to the
+    // same target as `canonical_path`; fall back to the literal path when the
+    // directory does not exist. Strip the Windows prefix for like-for-like
+    // comparison.
     let claude_dir = home_dir.join(".claude");
+    let claude_dir = strip_windows_prefix(&claude_dir.canonicalize().unwrap_or(claude_dir));
 
     // Verify the file is within ~/.claude
     if !canonical_path.starts_with(&claude_dir) {
