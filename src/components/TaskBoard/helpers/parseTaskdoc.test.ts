@@ -1,174 +1,509 @@
 /**
- * parseTaskdoc 单元测试
+ * parseTaskdoc v4 单元测试
  *
- * 用合成样本 + 真实结构片段验证解析器:
- * - frontmatter 解析
- * - task 级边界/compact断点/摘要
- * - phase 级区间/工具调用/harness价值/关键问题/关键决策/flags
- * - 容错:格式漂移/缺失字段不崩溃
- * - 回环范式:同名阶段重复
+ * 测试策略:
+ * 1. v4 完整样本(含全字段:overview 结构化 / toolCalls note / keyIssues+keyDecisions 结构化 / compliance / verification / flags 10 字段 / metaObservation / relatedSessions / 落盘交付)
+ * 2. v2 兼容测试(旧格式降级:flat overview / 纯字符串 keyIssues+keyDecisions / 无 compliance / 无 verification / 无落盘区)
+ * 3. 容错测试(空输入 / 缺字段 / 格式漂移)
+ * 4. 回环范式(同名阶段重复)
  */
 
 import { describe, it, expect } from 'vitest';
 import { parseTaskdoc } from './parseTaskdoc';
+import type { Taskdoc } from './parseTaskdoc';
 
-const SAMPLE = `---
+// v4 完整样本:含所有字段
+const SAMPLE_V4 = `---
 session: 5ed9044c-3908-4ff6-886e-41baf92d2a56
 project: claude-code-history-viewer
-generated: 2026-07-11
+generated: 2026-07-12
 source: offline-llm
 messageCount: 524
+generator: main
+relatedSessions: [abc123, def456]
+---
+
+# Session 任务线
+
+## Session 概述
+- **整体目标**: 重构 parseTaskdoc 从 v2 升级到 v4,支持分块解析和结构化字段。
+- **任务全景**: 覆盖 2 个 task:解析器重构 + 测试覆盖,含 compliance/verification/落盘交付全字段验证。
+- **复述三要素**: 需求拆解:v2→v4 升级 | 理解:信息保真优先,容错降级 | 结论:分块解析模式,保留 v2 兼容
+- **关键约束/假设**: 不动其他文件,沿用现有风格,不引入新依赖
+
+## 任务列表
+
+### Task 1: 实现 v4 解析器
+- **边界**: msg 6 - 1095 (1090 条)
+- **compact断点**: msg 262, msg 264
+- **摘要**: 从逐行 fieldValue 升级为分块解析,加 compliance/verification/结构化字段。
+- **phases**:
+
+  #### 阶段1: 规划
+  - **区间**: msg 6-136 (131 条)
+  - **工具调用**: Bash×3(运行迁移脚本), Edit×5(改parseTaskdoc), Read×8(对比两边差异)
+  - **thinking**: 分块解析比逐行更可靠,多行块(compliance/verification)不会被静默丢数据。
+  - **harness价值**: critic 审查 REVISE,指出逐行模式对多行结构化字段不足。采纳分块解析。
+  - **关键问题**: 逐行模式对 compliance 多行块会静默丢数据 | 影响: 违背"不怕丢"原则 | 解决: 改用分块解析
+  - **关键决策**: 选 分块解析 | 备选 逐行+正则,保留v2 | 理由 分块更可靠,多行块不丢数据
+  - **compliance**:
+    - 复述三要素: msg 15 动手前复述确认三件事 → 通过
+    - critic强制: critic 指出逐行模式不足 → 采纳改分块
+    - 手术刀式改动: 只改 parseTaskdoc.ts + test → 通过
+  - **flags**:
+    - inferred=F, hasCritic=T, hasReviewer=F, hasUserInterruption=F, hasCommit=T, hasPlanning=T, hasAutomemory=F, hasBasicMemory=F
+    - skillUsed=skill-creator,adversarial-reflection, leadUuid=769490f3-f033-4c58-93ea-8a8080b4209f
+
+  #### 阶段2: 执行
+  - **区间**: msg 137-228 (92 条)
+  - **工具调用**: Edit×10(写解析器), Bash×2(跑tsc+vitest)
+  - **thinking**: 按字段类型分流:单行用 fieldValue,多行块用块解析器,| 分隔用 split。
+  - **harness价值**: 实现 overview 结构化 / toolCalls note / keyIssues+keyDecisions 结构化 / compliance 块 / verification 块 / flags 10字段 / landing 区。
+  - **关键问题**: flags 两行格式需多行扫描 | 影响: 单行取值会漏 skillUsed | 解决: 对整个 phaseBody 多行扫描
+  - **关键决策**: 选 多行扫描flags | 备选 正则全局匹配 | 理由 更直观,降级兼容
+  - **compliance**:
+    - 范围扩大协议: 只改 parseTaskdoc.ts+test,未碰其他文件 → 通过
+    - 破损优先修复: 发现 v2 测试需同步改,先改再继续 → 通过
+  - **flags**:
+    - inferred=F, hasCritic=F, hasReviewer=F, hasUserInterruption=F, hasCommit=T, hasPlanning=F, hasAutomemory=F, hasBasicMemory=F
+    - skillUsed=, leadUuid=a1d5ca58-47a4-4f7d-a03d-a2052ee7e2aa
+
+  #### 阶段3: 验证
+  - **区间**: msg 229-261 (33 条)
+  - **工具调用**: Bash×2(tsc+vitest)
+  - **harness价值**: tsc 无类型错误,vitest 全绿,lint 无错误。
+  - **verification**:
+    - method: tsc --build + vitest run + lint
+    - result: 全绿,0 errors,0 warnings
+    - coverage: 覆盖 v4 全字段 + v2 兼容降级 + 容错
+  - **flags**:
+    - inferred=F, hasCritic=F, hasReviewer=F, hasUserInterruption=F, hasCommit=F, hasPlanning=F, hasAutomemory=F, hasBasicMemory=F
+    - skillUsed=, leadUuid=0c6ec424-e811-48ac-ae62-44b31e0f2d35
+
+### Task 2: 补测试覆盖
+- **边界**: msg 1096 - 1240 (145 条)
+- **摘要**: v4 全字段断言 + v2 兼容降级测试。
+- **phases**:
+
+  #### 阶段1: 规划
+  - **区间**: msg 1096-1118 (23 条)
+  - **工具调用**: Read×2(读模板和样本)
+  - **thinking**: 测试要同时覆盖 v4 全字段和 v2 降级,确保兼容不断。
+  - **harness价值**: 规划测试样本:v4 完整 + v2 简化 + 容错边界。
+  - **flags**:
+    - inferred=F, hasCritic=F, hasReviewer=F, hasUserInterruption=F, hasCommit=F, hasPlanning=T, hasAutomemory=F, hasBasicMemory=F
+    - skillUsed=, leadUuid=9e5f4aaf-4ddc-42ae-865e-2d0dcbe75550
+
+## Session 元观察
+这个 session 是 parseTaskdoc 从 v2 到 v4 的核心升级。分块解析模式解决了逐行模式对多行结构化字段会静默丢数据的问题。flags 两行格式需要多行扫描处理。
+
+## 落盘交付
+
+### 目标回扣
+原计划目标: 重构 parseTaskdoc 从 v2 升级到 v4
+实际交付: 分块解析 + 结构化字段 + v2 兼容降级
+偏差: 无偏差
+
+### 做了什么
+重构 parseTaskdoc.ts 为分块解析模式,加 compliance/verification/landing/metaObservation/relatedSessions/flags 10字段,测试同步更新。
+
+### 改动文件
+- \`src/components/TaskBoard/helpers/parseTaskdoc.ts\` — 重构为 v4 分块解析
+- \`src/components/TaskBoard/helpers/parseTaskdoc.test.ts\` — v4 全字段 + v2 兼容测试
+
+### 关键决策
+1. 选分块解析而非逐行——多行块不丢数据
+2. flags 多行扫描——支持两行格式
+3. 保留五值 Phase——兼容 v2 历史
+
+### 验证结果
+- tsc --build: 0 errors
+- vitest run: 全绿
+- lint: 0 errors
+
+### 需注意
+- v2 历史 taskdoc 的 overview 降级为 flat 文本(overallGoal=整段)
+- compliance/verification 块缺失时为空数组/undefined,不报错
+`;
+
+// v2 兼容样本:旧格式(flat overview / 纯字符串 keyIssues+keyDecisions / 无 compliance / 无 verification / 无落盘区)
+const SAMPLE_V2 = `---
+session: 6a6d001a-686d-478e-a6a2-ea22225e16d2
+project: SiteVision
+generated: 2026-07-11
+source: offline-llm
+messageCount: 2248
 generator: main
 ---
 
 # Session 任务线
 
 ## Session 概述
-这是测试 session,做了 A 和 B。
+这是 SiteVision 项目 harness 工作流规范的一次深度迭代 session,核心议题是设计并校准对抗式审查机制。
 
 ## 任务列表
 
-### Task 1: 实现 ClaudeWeb provider
-- **边界**: msg 6 - 1095 (1090 条)
-- **compact断点**: msg 262, msg 264
-- **摘要**: 从 data/ 目录的 conversations.json 接入 CCHV 展示,critic 审查后采纳 scan 拆分方案。
+### Task 1: 设计 critic agent
+- **边界**: msg 7 - 287 (281 条)
+- **摘要**: 创建 critic agent,补强 reviewer,在 CLAUDE.md 新增自我证伪轴。
 - **phases**:
 
   #### 阶段1: 理解
-  - **区间**: msg 6-136 (131 条)
-  - **工具调用**: Bash×10, Agent×1, TaskOutput×1
-  - **harness价值**: Explore agent 映射 7 处注册点。复述三要素。
+  - **区间**: msg 7-56 (50 条)
+  - **工具调用**: Read×6, Agent×2, AskUserQuestion×3
+  - **harness价值**: researcher agent 注册失败,正确退化到 general-purpose。
   - **关键决策**: 用户拍板用独立 provider 而非转换脚本。
-  - **flags**: inferred=F, hasCritic=F, hasUserInterruption=F, leadUuid=a1d5ca58-47a4-4f7d-a03d-a2052ee7e2aa
+  - **flags**: inferred=T, hasCritic=F, hasUserInterruption=F, leadUuid=a1b2c3d4
 
   #### 阶段2: 规划
-  - **区间**: msg 137-228 (92 条)
-  - **工具调用**: Agent×1, Bash×4, AskUserQuestion×1
-  - **harness价值**: critic 审查 REVISE,2 Critical + 3 Major。C2 改变方案为 scan 拆分。
+  - **区间**: msg 57-112 (56 条)
+  - **工具调用**: Agent×1, Bash×4
+  - **harness价值**: critic 审查 REVISE。
   - **关键问题**: critic 抓到 uuid 成对共享会丢消息。
-  - **关键决策**: scan 时拆 90 个小文件 vs 进程内缓存,选前者。
-  - **flags**: inferred=F, hasCritic=T, hasUserInterruption=F, leadUuid=769490f3-f033-4c58-93ea-8a8080b4209f
-
-  #### 阶段3: 落盘
-  - **区间**: msg 229-261 (33 条)
-  - **工具调用**: Write×1, Bash×1
-  - **harness价值**: 方案文档落盘,为 compact 后恢复做准备。
-  - **flags**: inferred=F, hasCritic=F, hasUserInterruption=F, leadUuid=0c6ec424-e811-48ac-ae62-44b31e0f2d35
-
-### Task 2: 修复测试 fixture
-- **边界**: msg 1096 - 1240 (145 条)
-- **摘要**: claudeweb 提交后 fixture 失败,补 claudeweb 到列表。
-- **phases**:
-
-  #### 阶段1: 理解
-  - **区间**: msg 1096-1118 (23 条)
-  - **工具调用**: Bash×2, Read×1
-  - **harness价值**: reflog 证伪并行会话假设。
-  - **flags**: inferred=F, hasCritic=F, hasUserInterruption=F, leadUuid=9e5f4aaf-4ddc-42ae-865e-2d0dcbe75550
+  - **关键决策**: scan 时拆 90 个小文件。
+  - **flags**: inferred=T, hasCritic=T, hasUserInterruption=F, leadUuid=e5f6g7h8
 `;
 
-describe('parseTaskdoc', () => {
+describe('parseTaskdoc v4', () => {
+  // --- 空输入 ---
+
   it('空输入返回 null', () => {
     expect(parseTaskdoc('')).toBeNull();
     expect(parseTaskdoc('   ')).toBeNull();
   });
 
+  // --- frontmatter ---
+
   it('解析 frontmatter 全字段', () => {
-    const r = parseTaskdoc(SAMPLE)!;
+    const r = parseTaskdoc(SAMPLE_V4)!;
     expect(r.meta.session).toBe('5ed9044c-3908-4ff6-886e-41baf92d2a56');
     expect(r.meta.project).toBe('claude-code-history-viewer');
-    expect(r.meta.generated).toBe('2026-07-11');
+    expect(r.meta.generated).toBe('2026-07-12');
     expect(r.meta.source).toBe('offline-llm');
     expect(r.meta.messageCount).toBe(524);
     expect(r.meta.generator).toBe('main');
   });
 
-  it('解析 Session 概述', () => {
-    const r = parseTaskdoc(SAMPLE)!;
-    expect(r.overview).toContain('这是测试 session');
-    expect(r.overview).toContain('A 和 B');
+  it('解析 relatedSessions 数组', () => {
+    const r = parseTaskdoc(SAMPLE_V4)!;
+    expect(r.meta.relatedSessions).toEqual(['abc123', 'def456']);
   });
 
+  it('无 relatedSessions 时为 undefined', () => {
+    const r = parseTaskdoc(SAMPLE_V2)!;
+    expect(r.meta.relatedSessions).toBeUndefined();
+  });
+
+  // --- overview 结构化 ---
+
+  it('解析 overview 为结构化对象(4 字段)', () => {
+    const r = parseTaskdoc(SAMPLE_V4)!;
+    expect(r.overview.overallGoal).toContain('重构 parseTaskdoc');
+    expect(r.overview.taskLandscape).toContain('2 个 task');
+    expect(r.overview.restatement).toContain('需求拆解');
+    expect(r.overview.constraints).toContain('不引入新依赖');
+  });
+
+  it('v2 兼容:flat overview 降级', () => {
+    const r = parseTaskdoc(SAMPLE_V2)!;
+    // 旧格式无 **整体目标** 等子项 → 降级为 overallGoal=整段文本
+    expect(r.overview.overallGoal).toContain('SiteVision 项目');
+    expect(r.overview.taskLandscape).toBe('');
+    expect(r.overview.restatement).toBe('');
+    expect(r.overview.constraints).toBe('');
+  });
+
+  // --- task 切分 ---
+
   it('切出正确数量的 task', () => {
-    const r = parseTaskdoc(SAMPLE)!;
+    const r = parseTaskdoc(SAMPLE_V4)!;
     expect(r.tasks).toHaveLength(2);
-    expect(r.tasks[0].title).toBe('实现 ClaudeWeb provider');
-    expect(r.tasks[1].title).toBe('修复测试 fixture');
+    expect(r.tasks[0].title).toBe('实现 v4 解析器');
+    expect(r.tasks[1].title).toBe('补测试覆盖');
   });
 
   it('解析 task 级边界', () => {
-    const r = parseTaskdoc(SAMPLE)!;
+    const r = parseTaskdoc(SAMPLE_V4)!;
     expect(r.tasks[0].startIdx).toBe(6);
     expect(r.tasks[0].endIdx).toBe(1095);
     expect(r.tasks[0].messageCount).toBe(1090);
   });
 
   it('解析 compact 断点', () => {
-    const r = parseTaskdoc(SAMPLE)!;
+    const r = parseTaskdoc(SAMPLE_V4)!;
     expect(r.tasks[0].compactBreaks).toEqual([262, 264]);
     // 无 compact 断点的 task
     expect(r.tasks[1].compactBreaks).toEqual([]);
   });
 
   it('解析 task 摘要', () => {
-    const r = parseTaskdoc(SAMPLE)!;
-    expect(r.tasks[0].summary).toContain('conversations.json');
-    expect(r.tasks[0].summary).toContain('scan 拆分');
+    const r = parseTaskdoc(SAMPLE_V4)!;
+    expect(r.tasks[0].summary).toContain('分块解析');
   });
 
-  it('解析 phase 数量(允许同名重复)', () => {
-    const r = parseTaskdoc(SAMPLE)!;
+  // --- phase ---
+
+  it('解析 phase 数量', () => {
+    const r = parseTaskdoc(SAMPLE_V4)!;
     expect(r.tasks[0].phases).toHaveLength(3);
-    expect(r.tasks[0].phases[0].phase).toBe('理解');
-    expect(r.tasks[0].phases[1].phase).toBe('规划');
-    expect(r.tasks[0].phases[2].phase).toBe('落盘');
+    expect(r.tasks[0].phases[0].phase).toBe('规划');
+    expect(r.tasks[0].phases[1].phase).toBe('执行');
+    expect(r.tasks[0].phases[2].phase).toBe('验证');
   });
 
   it('解析 phase 区间', () => {
-    const r = parseTaskdoc(SAMPLE)!;
+    const r = parseTaskdoc(SAMPLE_V4)!;
     const p0 = r.tasks[0].phases[0]!;
     expect(p0.startIdx).toBe(6);
     expect(p0.endIdx).toBe(136);
     expect(p0.messageCount).toBe(131);
   });
 
-  it('解析工具调用纯计数', () => {
-    const r = parseTaskdoc(SAMPLE)!;
+  // --- toolCalls 带 note ---
+
+  it('解析 toolCalls 带 note', () => {
+    const r = parseTaskdoc(SAMPLE_V4)!;
     const p0 = r.tasks[0].phases[0]!;
-    expect(p0.toolCalls).toContainEqual({ name: 'Bash', count: 10 });
-    expect(p0.toolCalls).toContainEqual({ name: 'Agent', count: 1 });
-    expect(p0.toolCalls).toContainEqual({ name: 'TaskOutput', count: 1 });
+    const bash = p0.toolCalls.find((t) => t.name === 'Bash')!;
+    expect(bash.count).toBe(3);
+    expect(bash.note).toBe('运行迁移脚本');
+    const edit = p0.toolCalls.find((t) => t.name === 'Edit')!;
+    expect(edit.note).toBe('改parseTaskdoc');
   });
+
+  it('toolCalls 无 note 时 note 为 undefined', () => {
+    const r = parseTaskdoc(SAMPLE_V2)!;
+    const p0 = r.tasks[0].phases[0]!;
+    const read = p0.toolCalls.find((t) => t.name === 'Read')!;
+    expect(read.count).toBe(6);
+    expect(read.note).toBeUndefined();
+  });
+
+  it('toolCalls 嵌套 × 不递归(整串作 note)', () => {
+    const md = `---
+session: abc
+project: test
+generated: 2026-07-12
+source: offline-llm
+messageCount: 10
+generator: main
+---
+
+# Session 任务线
+
+## Session 概述
+测试。
+
+## 任务列表
+
+### Task 1: 嵌套测试
+- **边界**: msg 0 - 10 (11 条)
+- **摘要**: 测试。
+- **phases**:
+
+  #### 阶段1: 执行
+  - **区间**: msg 0-10 (11 条)
+  - **工具调用**: Agent×2(researcher→general-purpose×1)
+  - **harness价值**: 无。
+  - **flags**: inferred=F, hasCritic=F, hasUserInterruption=F, leadUuid=
+`;
+    const r = parseTaskdoc(md)!;
+    const p = r.tasks[0].phases[0]!;
+    const agent = p.toolCalls.find((t) => t.name === 'Agent')!;
+    expect(agent.count).toBe(2);
+    // note 含嵌套 × 但不递归解析
+    expect(agent.note).toBe('researcher→general-purpose×1');
+  });
+
+  // --- thinking 字段 ---
+
+  it('解析 thinking 字段', () => {
+    const r = parseTaskdoc(SAMPLE_V4)!;
+    const p0 = r.tasks[0].phases[0]!;
+    expect(p0.thinking).toContain('分块解析比逐行更可靠');
+  });
+
+  // --- harness 价值 ---
 
   it('解析 harness 价值', () => {
-    const r = parseTaskdoc(SAMPLE)!;
+    const r = parseTaskdoc(SAMPLE_V4)!;
+    const p0 = r.tasks[0].phases[0]!;
+    expect(p0.harnessValue).toContain('critic');
+    expect(p0.harnessValue).toContain('REVISE');
+  });
+
+  // --- keyIssues 结构化 ---
+
+  it('解析 keyIssues 结构化(issue/impact/resolved)', () => {
+    const r = parseTaskdoc(SAMPLE_V4)!;
+    const p0 = r.tasks[0].phases[0]!;
+    expect(p0.keyIssues).toHaveLength(1);
+    const ki = p0.keyIssues[0]!;
+    expect(ki.issue).toContain('逐行模式对 compliance 多行块会静默丢数据');
+    expect(ki.impact).toBe('违背"不怕丢"原则');
+    expect(ki.resolved).toBe('改用分块解析');
+  });
+
+  it('v2 兼容:纯字符串 keyIssues 降级', () => {
+    const r = parseTaskdoc(SAMPLE_V2)!;
     const p1 = r.tasks[0].phases[1]!;
-    expect(p1.harnessValue).toContain('critic');
-    expect(p1.harnessValue).toContain('REVISE');
-    expect(p1.harnessValue).toContain('scan 拆分');
+    expect(p1.keyIssues).toHaveLength(1);
+    expect(p1.keyIssues[0]!.issue).toContain('uuid 成对共享会丢消息');
+    expect(p1.keyIssues[0]!.impact).toBeUndefined();
+    expect(p1.keyIssues[0]!.resolved).toBeUndefined();
   });
 
-  it('解析关键问题(无则空数组)', () => {
-    const r = parseTaskdoc(SAMPLE)!;
-    expect(r.tasks[0].phases[1].keyIssues).toContain('critic 抓到 uuid 成对共享会丢消息。');
-    // 无关键问题的 phase → 空数组
-    expect(r.tasks[0].phases[0].keyIssues).toEqual([]);
+  // --- keyDecisions 结构化 ---
+
+  it('解析 keyDecisions 结构化(chosen/alternatives/reason)', () => {
+    const r = parseTaskdoc(SAMPLE_V4)!;
+    const p0 = r.tasks[0].phases[0]!;
+    expect(p0.keyDecisions).toHaveLength(1);
+    const kd = p0.keyDecisions[0]!;
+    expect(kd.chosen).toBe('分块解析');
+    expect(kd.alternatives).toBe('逐行+正则,保留v2');
+    expect(kd.reason).toBe('分块更可靠,多行块不丢数据');
   });
 
-  it('解析关键决策(无则空数组)', () => {
-    const r = parseTaskdoc(SAMPLE)!;
-    expect(r.tasks[0].phases[0].keyDecisions[0]).toContain('独立 provider');
-    expect(r.tasks[0].phases[2].keyDecisions).toEqual([]);
+  it('v2 兼容:纯字符串 keyDecisions 降级', () => {
+    const r = parseTaskdoc(SAMPLE_V2)!;
+    const p0 = r.tasks[0].phases[0]!;
+    expect(p0.keyDecisions).toHaveLength(1);
+    expect(p0.keyDecisions[0]!.chosen).toContain('独立 provider');
+    expect(p0.keyDecisions[0]!.alternatives).toBeUndefined();
+    expect(p0.keyDecisions[0]!.reason).toBeUndefined();
   });
 
-  it('解析 flags 客观字段', () => {
-    const r = parseTaskdoc(SAMPLE)!;
-    const p1 = r.tasks[0].phases[1]!;
-    expect(p1.inferred).toBe(false);
-    expect(p1.hasCritic).toBe(true);
-    expect(p1.hasUserInterruption).toBe(false);
-    expect(p1.leadUuid).toBe('769490f3-f033-4c58-93ea-8a8080b4209f');
+  // --- compliance 多行块 ---
+
+  it('解析 compliance 多行块(protocol/how/outcome)', () => {
+    const r = parseTaskdoc(SAMPLE_V4)!;
+    const p0 = r.tasks[0].phases[0]!;
+    expect(p0.compliance).toHaveLength(3);
+    const c0 = p0.compliance[0]!;
+    expect(c0.protocol).toBe('复述三要素');
+    expect(c0.how).toContain('msg 15 动手前复述');
+    expect(c0.outcome).toBe('通过');
+    const c1 = p0.compliance[1]!;
+    expect(c1.protocol).toBe('critic强制');
+    expect(c1.outcome).toBe('采纳改分块');
   });
+
+  it('无 compliance 时为空数组', () => {
+    const r = parseTaskdoc(SAMPLE_V2)!;
+    const p0 = r.tasks[0].phases[0]!;
+    expect(p0.compliance).toEqual([]);
+  });
+
+  // --- verification 多行块 ---
+
+  it('解析 verification 多行块(method/result/coverage)', () => {
+    const r = parseTaskdoc(SAMPLE_V4)!;
+    const p2 = r.tasks[0].phases[2]!; // 验证阶段
+    expect(p2.verification).toBeDefined();
+    expect(p2.verification!.method).toBe('tsc --build + vitest run + lint');
+    expect(p2.verification!.result).toBe('全绿,0 errors,0 warnings');
+    expect(p2.verification!.coverage).toContain('v4 全字段');
+  });
+
+  it('非验证阶段无 verification', () => {
+    const r = parseTaskdoc(SAMPLE_V4)!;
+    const p0 = r.tasks[0].phases[0]!; // 规划阶段
+    expect(p0.verification).toBeUndefined();
+  });
+
+  // --- flags 10 字段 ---
+
+  it('解析 flags 全 10 字段(含 skillUsed 数组)', () => {
+    const r = parseTaskdoc(SAMPLE_V4)!;
+    const p0 = r.tasks[0].phases[0]!;
+    expect(p0.flags.inferred).toBe(false);
+    expect(p0.flags.hasCritic).toBe(true);
+    expect(p0.flags.hasReviewer).toBe(false);
+    expect(p0.flags.hasUserInterruption).toBe(false);
+    expect(p0.flags.hasCommit).toBe(true);
+    expect(p0.flags.hasPlanning).toBe(true);
+    expect(p0.flags.hasAutomemory).toBe(false);
+    expect(p0.flags.hasBasicMemory).toBe(false);
+    expect(p0.flags.skillUsed).toEqual(['skill-creator', 'adversarial-reflection']);
+    expect(p0.flags.leadUuid).toBe('769490f3-f033-4c58-93ea-8a8080b4209f');
+  });
+
+  it('flags 两行格式正确解析', () => {
+    const r = parseTaskdoc(SAMPLE_V4)!;
+    const p0 = r.tasks[0].phases[0]!;
+    // skillUsed 在第二行,leadUuid 也在第二行
+    expect(p0.flags.skillUsed).toHaveLength(2);
+    expect(p0.flags.leadUuid).not.toBe('');
+  });
+
+  it('flags 单行格式兼容(v2)', () => {
+    const r = parseTaskdoc(SAMPLE_V2)!;
+    const p0 = r.tasks[0].phases[0]!;
+    expect(p0.flags.inferred).toBe(true);
+    expect(p0.flags.hasCritic).toBe(false);
+    expect(p0.flags.hasUserInterruption).toBe(false);
+    expect(p0.flags.leadUuid).toBe('a1b2c3d4');
+    // v2 单行格式无 skillUsed → 空数组
+    expect(p0.flags.skillUsed).toEqual([]);
+    // v2 无 hasReviewer/hasCommit 等 → 默认 false
+    expect(p0.flags.hasReviewer).toBe(false);
+    expect(p0.flags.hasCommit).toBe(false);
+  });
+
+  it('flags 空 skillUsed 解析为空数组', () => {
+    const r = parseTaskdoc(SAMPLE_V4)!;
+    const p1 = r.tasks[0].phases[1]!; // 执行阶段,skillUsed 为空
+    expect(p1.flags.skillUsed).toEqual([]);
+  });
+
+  // --- metaObservation ---
+
+  it('解析 metaObservation', () => {
+    const r = parseTaskdoc(SAMPLE_V4)!;
+    expect(r.metaObservation).toBeDefined();
+    expect(r.metaObservation!).toContain('分块解析模式');
+    expect(r.metaObservation!).toContain('flags 两行格式');
+  });
+
+  it('无 metaObservation 时为 undefined', () => {
+    const r = parseTaskdoc(SAMPLE_V2)!;
+    expect(r.metaObservation).toBeUndefined();
+  });
+
+  // --- 落盘交付区 ---
+
+  it('解析落盘交付区全字段', () => {
+    const r = parseTaskdoc(SAMPLE_V4)!;
+    expect(r.landing).toBeDefined();
+    const l = r.landing!;
+    // 目标回扣
+    expect(l.goalRecap.planned).toBe('重构 parseTaskdoc 从 v2 升级到 v4');
+    expect(l.goalRecap.actual).toContain('分块解析');
+    expect(l.goalRecap.deviation).toBe('无偏差');
+    // 做了什么
+    expect(l.doneWhat).toContain('重构 parseTaskdoc.ts');
+    // 改动文件
+    expect(l.changedFiles).toHaveLength(2);
+    expect(l.changedFiles[0]!.path).toBe('src/components/TaskBoard/helpers/parseTaskdoc.ts');
+    expect(l.changedFiles[0]!.note).toContain('重构为 v4 分块解析');
+    expect(l.changedFiles[1]!.path).toContain('parseTaskdoc.test.ts');
+    // 关键决策
+    expect(l.keyDecisions.length).toBeGreaterThanOrEqual(3);
+    expect(l.keyDecisions[0]).toContain('分块解析');
+    // 验证结果
+    expect(l.verificationResult).toContain('tsc --build: 0 errors');
+    expect(l.verificationResult).toContain('vitest run: 全绿');
+    // 需注意
+    expect(l.notes).toContain('v2 历史 taskdoc');
+  });
+
+  it('无落盘交付区时为 undefined', () => {
+    const r = parseTaskdoc(SAMPLE_V2)!;
+    expect(r.landing).toBeUndefined();
+  });
+
+  // --- 容错 ---
 
   it('容错:缺 frontmatter 仍解析 body', () => {
     const noFm = `# Session 任务线
@@ -192,15 +527,15 @@ describe('parseTaskdoc', () => {
     const r = parseTaskdoc(noFm)!;
     expect(r.meta.session).toBe('');
     expect(r.tasks).toHaveLength(1);
-    expect(r.tasks[0].phases[0].inferred).toBe(true);
-    expect(r.tasks[0].phases[0].leadUuid).toBe('');
+    expect(r.tasks[0].phases[0]!.flags.inferred).toBe(true);
+    expect(r.tasks[0].phases[0]!.flags.leadUuid).toBe('');
   });
 
   it('容错:工具调用格式漂移尽量提取', () => {
     const drift = `---
 session: abc
 project: test
-generated: 2026-07-11
+generated: 2026-07-12
 source: offline-llm
 messageCount: 10
 generator: main
@@ -235,7 +570,7 @@ generator: main
     const onlyOverview = `---
 session: abc
 project: test
-generated: 2026-07-11
+generated: 2026-07-12
 source: offline-llm
 messageCount: 10
 generator: main
@@ -247,15 +582,17 @@ generator: main
 只有概述没任务。
 `;
     const r = parseTaskdoc(onlyOverview)!;
-    expect(r.overview).toContain('只有概述没任务');
+    expect(r.overview.overallGoal).toContain('只有概述没任务');
     expect(r.tasks).toEqual([]);
   });
 
-  it('回环范式:同名阶段重复(第二个理解是新阶段)', () => {
+  // --- 回环范式 ---
+
+  it('回环范式:同名阶段重复', () => {
     const loopback = `---
 session: abc
 project: test
-generated: 2026-07-11
+generated: 2026-07-12
 source: offline-llm
 messageCount: 20
 generator: main
@@ -304,7 +641,21 @@ generator: main
     expect(r.tasks[0].phases[2].phase).toBe('理解');
     expect(r.tasks[0].phases[3].phase).toBe('执行');
     // 验证 leadUuid 各自独立
-    expect(r.tasks[0].phases[0].leadUuid).toBe('uuid-1');
-    expect(r.tasks[0].phases[2].leadUuid).toBe('uuid-3');
+    expect(r.tasks[0].phases[0].flags.leadUuid).toBe('uuid-1');
+    expect(r.tasks[0].phases[2].flags.leadUuid).toBe('uuid-3');
+  });
+
+  // --- 整体结构断言 ---
+
+  it('v4 完整样本类型正确', () => {
+    const r: Taskdoc | null = parseTaskdoc(SAMPLE_V4);
+    expect(r).not.toBeNull();
+    expect(r!.tasks.length).toBe(2);
+    expect(r!.tasks[0].phases.length).toBe(3);
+    // 每个 phase 都有 flags 对象
+    for (const phase of r!.tasks[0].phases) {
+      expect(phase.flags).toBeDefined();
+      expect(Array.isArray(phase.flags.skillUsed)).toBe(true);
+    }
   });
 });

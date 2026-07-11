@@ -24,12 +24,10 @@ import { TaskCard } from './TaskCard';
 import { HarnessBadges } from './HarnessBadges';
 
 /** 默认 taskdoc 目录:~/.claude-history-viewer/taskdocs/ */
-const DEFAULT_TASKDOC_DIR = (() => {
-  // lazy: Windows 默认路径。非 Windows 用户需在 settings 配置。
-  // 升级触发:加 settings UI 输入框后改为动态检测 home 目录。
-  const home = process.env.USERPROFILE ?? process.env.HOME ?? '';
-  return home ? `${home}/.claude-history-viewer/taskdocs` : '';
-})();
+// lazy: Windows 默认路径。非 Windows 用户需在 settings 配置。
+// 升级触发:加 settings UI 输入框后改为动态检测 home 目录。
+const DEFAULT_TASKDOC_DIR =
+  'C:\\Users\\Ruskin\\.claude-history-viewer\\taskdocs';
 
 /** 从多个 task 的 harness 聚合出 session 级 harness */
 function aggregateSessionHarness(tasks: SessionTask[]): HarnessUsage {
@@ -185,7 +183,7 @@ export function TaskBoard() {
         confidence: 'high' as const, // taskdoc 是 LLM 生成,置信度高
         messageCount: td.messageCount,
         summary: td.summary,
-        leadUuid: td.phases[0]?.leadUuid ?? '',
+        leadUuid: td.phases[0]?.flags.leadUuid ?? '',
         harness: {
           agentCalls: [],
           skills: [],
@@ -214,8 +212,8 @@ export function TaskBoard() {
             hasCommit: false,
             hasPlanningDoc: false,
           },
-          leadUuid: p.leadUuid,
-          inferred: p.inferred,
+          leadUuid: p.flags.leadUuid,
+          inferred: p.flags.inferred,
         })),
       }));
     }

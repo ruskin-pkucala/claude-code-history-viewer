@@ -17,7 +17,7 @@
 import { useState, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { PhaseSegment, Phase } from './types';
-import type { TaskdocPhase, ToolCallStat } from './helpers/parseTaskdoc';
+import type { TaskdocPhase, ToolCallStat, KeyIssue, KeyDecision } from './helpers/parseTaskdoc';
 import { HarnessBadges } from './HarnessBadges';
 
 /** 阶段 → 语义色映射(Tailwind class) */
@@ -49,8 +49,8 @@ interface PhaseRenderData {
   /** 新模型独有 */
   toolCalls?: ToolCallStat[];
   harnessValue?: string;
-  keyIssues?: string[];
-  keyDecisions?: string[];
+  keyIssues?: KeyIssue[];
+  keyDecisions?: KeyDecision[];
   hasCritic?: boolean;
   hasUserInterruption?: boolean;
   /** 旧模型独有 */
@@ -65,14 +65,14 @@ function fromTaskdocPhase(p: TaskdocPhase): PhaseRenderData {
     startIdx: p.startIdx,
     endIdx: p.endIdx,
     messageCount: p.messageCount,
-    leadUuid: p.leadUuid,
-    inferred: p.inferred,
+    leadUuid: p.flags.leadUuid,
+    inferred: p.flags.inferred,
     toolCalls: p.toolCalls,
     harnessValue: p.harnessValue,
     keyIssues: p.keyIssues,
     keyDecisions: p.keyDecisions,
-    hasCritic: p.hasCritic,
-    hasUserInterruption: p.hasUserInterruption,
+    hasCritic: p.flags.hasCritic,
+    hasUserInterruption: p.flags.hasUserInterruption,
   };
 }
 
@@ -189,7 +189,11 @@ function PhaseContainer({
                 {data.keyIssues.map((ki, i) => (
                   <li key={i} className="text-xs text-red-600 flex items-start gap-1">
                     <span className="shrink-0">⚠</span>
-                    <span>{ki}</span>
+                    <span>
+                      {ki.issue}
+                      {ki.impact && <span className="text-gray-500"> | 影响: {ki.impact}</span>}
+                      {ki.resolved && <span className="text-emerald-600"> | 解决: {ki.resolved}</span>}
+                    </span>
                   </li>
                 ))}
               </ul>
@@ -204,7 +208,11 @@ function PhaseContainer({
                 {data.keyDecisions.map((kd, i) => (
                   <li key={i} className="text-xs text-gray-700 flex items-start gap-1">
                     <span className="shrink-0 text-violet-500">◆</span>
-                    <span>{kd}</span>
+                    <span>
+                      {kd.chosen}
+                      {kd.alternatives && <span className="text-gray-400"> | 备选: {kd.alternatives}</span>}
+                      {kd.reason && <span className="text-gray-500"> | 理由: {kd.reason}</span>}
+                    </span>
                   </li>
                 ))}
               </ul>
