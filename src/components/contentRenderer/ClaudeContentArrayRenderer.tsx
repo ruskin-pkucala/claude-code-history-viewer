@@ -61,7 +61,11 @@ type Props = {
   isCurrentMatch?: boolean;
   currentMatchIndex?: number;
   skipToolResults?: boolean;
+  // skipText: 跳过所有 text block(用于过滤器关闭 text 显示的 assistant 消息)
   skipText?: boolean;
+  // skipFirstText: 只跳过第一个 text block(用于 MessageContentDisplay 已渲染首个 text 的场景,
+  // 避免重复同时保留后续 text block,如 user 消息里 IDE 注入后的真实输入)
+  skipFirstText?: boolean;
   skipThinking?: boolean;
   skipCommands?: boolean;
   skipToolCalls?: boolean;
@@ -85,11 +89,16 @@ type NormalizedContentEntry =
       key: string;
       item: unknown;
       index: number;
+      // textIndex: 该 item 是第几个 text block(从 0 起,仅 type==="text" 项有值)。
+      // 用于 skipFirstText 只跳过"已被 MessageContentDisplay 渲染的第一个 text"。
+      textIndex?: number;
     };
 
 const normalizeToolExecutionEntries = (content: unknown[]): NormalizedContentEntry[] => {
   const entries: NormalizedContentEntry[] = [];
   const pendingByToolId = new Map<string, number>();
+  // 独立计数器:第几个 text block(与原数组下标无关,因中间可能穿插 thinking/image 等非 text 项)
+  let textCount = 0;
 
   for (let index = 0; index < content.length; index += 1) {
     const item = content[index];
@@ -126,12 +135,17 @@ const normalizeToolExecutionEntries = (content: unknown[]): NormalizedContentEnt
       }
     }
 
-    entries.push({
+    const entry: NormalizedContentEntry = {
       kind: "item",
       key: `item-${index}`,
       item,
       index,
-    });
+    };
+    if (item.type === "text") {
+      entry.textIndex = textCount;
+      textCount += 1;
+    }
+    entries.push(entry);
   }
 
   return entries;
@@ -145,6 +159,7 @@ export const ClaudeContentArrayRenderer = memo(({
   currentMatchIndex = 0,
   skipToolResults = false,
   skipText = false,
+  skipFirstText = false,
   skipThinking = false,
   skipCommands = false,
   skipToolCalls = false,
@@ -188,7 +203,9 @@ export const ClaudeContentArrayRenderer = memo(({
 
         switch (itemType) {
           case "text":
-            if (skipText) return null;
+            // skipText: 跳所有 text(filter 关闭);skipFirstText: 只跳第一个 text(已被
+            // MessageContentDisplay 渲染)。两者正交,各自判断。
+            if (skipText || (skipFirstText && entry.textIndex === 0)) return null;
             if (typeof item.text === "string") {
               return (
                 <div

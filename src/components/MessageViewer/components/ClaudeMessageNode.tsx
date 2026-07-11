@@ -421,16 +421,13 @@ export const ClaudeMessageNode = React.memo(({
                     isCurrentMatch={isCurrentMatch}
                     currentMatchIndex={currentMatchIndex}
                     skipToolResults={shouldRenderLegacyToolResult}
-                    skipText={
-                      (message.type === "assistant" && !messageFilter.contentTypes.text) ||
-                      (message.type === "assistant" &&
-                      !!extractClaudeMessageContent(message)) ||
-                      // User messages: MessageContentDisplay already renders the text in a blue bubble,
-                      // so skip the text item in ClaudeContentArrayRenderer to avoid duplicate display
-                      (message.type === "user" &&
-                        Array.isArray(message.content) &&
-                        !!extractClaudeMessageContent(message))
-                    }
+                    // skipText: 跳所有 text —— 仅用于用户在过滤器里关掉 assistant text 显示
+                    skipText={message.type === "assistant" && !messageFilter.contentTypes.text}
+                    // skipFirstText: 只跳第一个 text block —— MessageContentDisplay 已渲染了
+                    // extractClaudeMessageContent 取的首个 text(蓝框/灰框气泡),数组渲染器跳过
+                    // 它避免重复,同时保留后续 text block(如 user 消息里 IDE 注入后的真实输入)。
+                    // assistant 在实际数据里永远只有一个 text block,行为等价原"跳全部"。
+                    skipFirstText={!!extractClaudeMessageContent(message)}
                     skipThinking={message.type === "assistant" && !messageFilter.contentTypes.thinking}
                     skipCommands={message.type === "assistant" && !messageFilter.contentTypes.commands}
                     skipToolCalls={message.type === "assistant" && !messageFilter.contentTypes.toolCalls}
