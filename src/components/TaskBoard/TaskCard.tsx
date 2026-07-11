@@ -9,6 +9,7 @@
 import { useState, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { SessionTask, Phase } from './types';
+import type { TaskdocPhase } from './helpers/parseTaskdoc';
 import { LOW_CONFIDENCE_MSG_THRESHOLD } from './types';
 import { HarnessBadges } from './HarnessBadges';
 import { PhaseStream } from './PhaseStream';
@@ -74,9 +75,12 @@ function PhaseBadges({ phases }: { phases: SessionTask['phases'] }) {
  */
 export function TaskCard({
   task,
+  taskdocPhases,
   onNavigate,
 }: {
   task: SessionTask;
+  /** taskdoc v2 阶段数据(有则优先于 task.phases) */
+  taskdocPhases?: TaskdocPhase[];
   onNavigate: (uuid: string) => void;
 }) {
   const { t } = useTranslation();
@@ -149,9 +153,9 @@ export function TaskCard({
         )}
 
         {/* 展开的 PhaseStream */}
-        {expanded && task.phases.length > 0 && (
+        {expanded && (taskdocPhases && taskdocPhases.length > 0 || task.phases.length > 0) && (
           <div className="mt-3" onClick={(e) => e.stopPropagation()}>
-            <PhaseStream phases={task.phases} onNavigate={onNavigate} />
+            <PhaseStream taskdocPhases={taskdocPhases} phases={task.phases} onNavigate={onNavigate} />
           </div>
         )}
       </div>

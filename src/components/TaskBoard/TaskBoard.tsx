@@ -17,7 +17,7 @@ import { extractTaskLabels } from './helpers/extractTaskLabels';
 import { extractTasks } from './helpers/extractTasks';
 import { extractPhaseSegments } from './helpers/extractPhaseSegments';
 import type { SessionTask, HarnessUsage } from './types';
-import type { Taskdoc } from './helpers/parseTaskdoc';
+import type { Taskdoc, TaskdocPhase } from './helpers/parseTaskdoc';
 import { parseTaskdoc } from './helpers/parseTaskdoc';
 import { listTaskdocs, readTaskdoc } from '@/services/taskdocApi';
 import { TaskCard } from './TaskCard';
@@ -225,6 +225,16 @@ export function TaskBoard() {
   // session 级 harness 聚合
   const sessionHarness = useMemo(() => aggregateSessionHarness(tasks), [tasks]);
 
+  // taskdoc phases 按 task 索引映射(供 PhaseStream 用)
+  const taskdocPhasesMap = useMemo(() => {
+    if (!taskdoc || taskdoc.tasks.length === 0) return new Map<number, TaskdocPhase[]>();
+    const map = new Map<number, TaskdocPhase[]>();
+    taskdoc.tasks.forEach((td, i) => {
+      map.set(i, td.phases);
+    });
+    return map;
+  }, [taskdoc]);
+
   // 跳转接线:navigateToMessage → 切到消息视图
   const handleNavigate = useCallback((uuid: string) => {
     useAppStore.getState().navigateToMessage(uuid);
@@ -253,8 +263,13 @@ export function TaskBoard() {
 
       {/* 卡片网格:2列(lg),1列(sm) */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {tasks.map((task) => (
-          <TaskCard key={task.id} task={task} onNavigate={handleNavigate} />
+        {tasks.map((task, i) => (
+          <TaskCard
+            key={task.id}
+            task={task}
+            taskdocPhases={taskdocPhasesMap.get(i)}
+            onNavigate={handleNavigate}
+          />
         ))}
       </div>
     </div>
