@@ -244,5 +244,12 @@
   "session.taskBoard.jumpToTask": "タスクへ移動: {{summary}}",
   "session.taskBoard.expandTask": "タスク詳細を展開",
   "session.taskBoard.collapseTask": "タスク詳細を折りたたむ",
-  "session.taskBoard.inferredPhase": "推定"
+  "session.taskBoard.inferredPhase": "推定",
+  "session.taskBoard.flagCritic": "critic",
+  "session.taskBoard.flagUserInterrupt": "⚡ ユーザー",
+  "session.taskBoard.toolCallsLabel": "ツール呼び出し",
+  "session.taskBoard.harnessValueLabel": "Harness 価値",
+  "session.taskBoard.keyIssuesLabel": "主要イシュー",
+  "session.taskBoard.keyDecisionsLabel": "主要決定",
+  "session.taskBoard.jumpToPhaseStart": "フェーズ開始へ移動"
 }

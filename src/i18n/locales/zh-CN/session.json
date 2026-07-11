@@ -244,5 +244,12 @@
   "session.taskBoard.jumpToTask": "跳转到任务: {{summary}}",
   "session.taskBoard.expandTask": "展开任务详情",
   "session.taskBoard.collapseTask": "折叠任务详情",
-  "session.taskBoard.inferredPhase": "推断"
+  "session.taskBoard.inferredPhase": "推断",
+  "session.taskBoard.flagCritic": "critic",
+  "session.taskBoard.flagUserInterrupt": "⚡ 用户",
+  "session.taskBoard.toolCallsLabel": "工具调用",
+  "session.taskBoard.harnessValueLabel": "Harness 价值",
+  "session.taskBoard.keyIssuesLabel": "关键问题",
+  "session.taskBoard.keyDecisionsLabel": "关键决策",
+  "session.taskBoard.jumpToPhaseStart": "跳转到阶段起点"
 }

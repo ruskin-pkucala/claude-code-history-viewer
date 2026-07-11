@@ -244,5 +244,12 @@
   "session.taskBoard.jumpToTask": "Jump to task: {{summary}}",
   "session.taskBoard.expandTask": "Expand task details",
   "session.taskBoard.collapseTask": "Collapse task details",
-  "session.taskBoard.inferredPhase": "inferred"
+  "session.taskBoard.inferredPhase": "inferred",
+  "session.taskBoard.flagCritic": "critic",
+  "session.taskBoard.flagUserInterrupt": "⚡ user",
+  "session.taskBoard.toolCallsLabel": "Tool Calls",
+  "session.taskBoard.harnessValueLabel": "Harness Value",
+  "session.taskBoard.keyIssuesLabel": "Key Issues",
+  "session.taskBoard.keyDecisionsLabel": "Key Decisions",
+  "session.taskBoard.jumpToPhaseStart": "Jump to phase start"
 }

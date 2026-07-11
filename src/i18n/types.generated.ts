@@ -5,8 +5,8 @@
  * 직접 수정하지 마세요.
  *
  * 생성 명령: pnpm run generate:i18n-types
- * 생성 시간: 2026-07-11T04:42:05.255Z
- * 총 키 개수: 1854
+ * 생성 시간: 2026-07-11T09:14:21.326Z
+ * 총 키 개수: 1861
  * Namespace 수: 11
  */
 
@@ -413,7 +413,7 @@ export type AnalyticsKeys =
   | 'analytics.weeklyActivity';
 
 /**
- * session namespace의 번역 키 (246개)
+ * session namespace의 번역 키 (253개)
  * 파일: locales/{lang}/session.json
  */
 export type SessionKeys =
@@ -643,9 +643,15 @@ export type SessionKeys =
   | 'session.taskBoard.description'
   | 'session.taskBoard.error.loadTasks'
   | 'session.taskBoard.expandTask'
+  | 'session.taskBoard.flagCritic'
+  | 'session.taskBoard.flagUserInterrupt'
+  | 'session.taskBoard.harnessValueLabel'
   | 'session.taskBoard.inferredPhase'
   | 'session.taskBoard.jumpToPhase'
+  | 'session.taskBoard.jumpToPhaseStart'
   | 'session.taskBoard.jumpToTask'
+  | 'session.taskBoard.keyDecisionsLabel'
+  | 'session.taskBoard.keyIssuesLabel'
   | 'session.taskBoard.lowConfidence'
   | 'session.taskBoard.mayContainMultipleTasks'
   | 'session.taskBoard.mediumConfidence'
@@ -658,6 +664,7 @@ export type SessionKeys =
   | 'session.taskBoard.sessionHarnessOverview'
   | 'session.taskBoard.switchToMessages'
   | 'session.taskBoard.title'
+  | 'session.taskBoard.toolCallsLabel'
   | 'session.title'
   | 'sessionPicker.cancelled'
   | 'sessionPicker.empty'
@@ -3037,9 +3044,15 @@ export type TranslationKey =
   | 'session.taskBoard.description'
   | 'session.taskBoard.error.loadTasks'
   | 'session.taskBoard.expandTask'
+  | 'session.taskBoard.flagCritic'
+  | 'session.taskBoard.flagUserInterrupt'
+  | 'session.taskBoard.harnessValueLabel'
   | 'session.taskBoard.inferredPhase'
   | 'session.taskBoard.jumpToPhase'
+  | 'session.taskBoard.jumpToPhaseStart'
   | 'session.taskBoard.jumpToTask'
+  | 'session.taskBoard.keyDecisionsLabel'
+  | 'session.taskBoard.keyIssuesLabel'
   | 'session.taskBoard.lowConfidence'
   | 'session.taskBoard.mayContainMultipleTasks'
   | 'session.taskBoard.mediumConfidence'
@@ -3052,6 +3065,7 @@ export type TranslationKey =
   | 'session.taskBoard.sessionHarnessOverview'
   | 'session.taskBoard.switchToMessages'
   | 'session.taskBoard.title'
+  | 'session.taskBoard.toolCallsLabel'
   | 'session.title'
   | 'sessionPicker.cancelled'
   | 'sessionPicker.empty'

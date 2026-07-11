@@ -244,5 +244,12 @@
   "session.taskBoard.jumpToTask": "작업으로 이동: {{summary}}",
   "session.taskBoard.expandTask": "작업 상세 펼치기",
   "session.taskBoard.collapseTask": "작업 상세 접기",
-  "session.taskBoard.inferredPhase": "추정"
+  "session.taskBoard.inferredPhase": "추정",
+  "session.taskBoard.flagCritic": "critic",
+  "session.taskBoard.flagUserInterrupt": "⚡ 사용자",
+  "session.taskBoard.toolCallsLabel": "도구 호출",
+  "session.taskBoard.harnessValueLabel": "Harness 가치",
+  "session.taskBoard.keyIssuesLabel": "핵심 이슈",
+  "session.taskBoard.keyDecisionsLabel": "핵심 결정",
+  "session.taskBoard.jumpToPhaseStart": "단계 시작으로 이동"
 }
