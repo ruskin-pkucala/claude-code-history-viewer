@@ -73,6 +73,7 @@ use crate::commands::{
         get_global_stats_summary, get_project_stats_summary, get_project_token_stats,
         get_session_comparison, get_session_token_stats,
     },
+    taskdoc::{list_taskdocs, read_taskdoc},
     unified_presets::{
         delete_unified_preset, get_unified_preset, load_unified_presets, save_unified_preset,
     },
@@ -293,6 +294,9 @@ fn run_tauri() {
             // Daily report viewer commands
             list_daily_reports,
             read_daily_report,
+            // Taskdoc viewer commands
+            list_taskdocs,
+            read_taskdoc,
             // Updater fallback
             force_quit_and_relaunch
         ])
