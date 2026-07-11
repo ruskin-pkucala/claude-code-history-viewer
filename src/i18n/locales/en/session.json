@@ -229,6 +229,7 @@
   "session.taskBoard.title": "Task Board",
   "session.taskBoard.description": "Five-phase methodology task view",
   "session.taskBoard.navLabel": "Tasks",
+  "session.taskBoard.error.loadTasks": "Failed to load task board",
   "session.taskBoard.sessionHarnessOverview": "Session Harness Overview",
   "session.taskBoard.noPhaseDeclaration": "No phase declarations in this session — cannot generate task board",
   "session.taskBoard.switchToMessages": "Back to Messages",

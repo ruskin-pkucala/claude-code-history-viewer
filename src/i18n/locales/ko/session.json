@@ -229,6 +229,7 @@
   "session.taskBoard.title": "작업 보드",
   "session.taskBoard.description": "5단계 방법론 작업 보기",
   "session.taskBoard.navLabel": "작업",
+  "session.taskBoard.error.loadTasks": "작업 보드 로드 실패",
   "session.taskBoard.sessionHarnessOverview": "세션 Harness 개요",
   "session.taskBoard.noPhaseDeclaration": "이 세션에 단계 선언이 없어 작업 보드를 생성할 수 없습니다",
   "session.taskBoard.switchToMessages": "메시지로 돌아가기",

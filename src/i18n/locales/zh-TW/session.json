@@ -229,6 +229,7 @@
   "session.taskBoard.title": "任務看板",
   "session.taskBoard.description": "五階段方法論任務檢視",
   "session.taskBoard.navLabel": "任務",
+  "session.taskBoard.error.loadTasks": "載入任務看板失敗",
   "session.taskBoard.sessionHarnessOverview": "Session Harness 概覽",
   "session.taskBoard.noPhaseDeclaration": "本 session 無階段宣告，無法產生任務看板",
   "session.taskBoard.switchToMessages": "切回訊息檢視",

@@ -89,6 +89,16 @@ export const Header = ({ analyticsActions, analyticsComputed, updater }: HeaderP
     }
   };
 
+  const handleLoadTasks = async () => {
+    if (!selectedProject) return;
+    try {
+      await analyticsActions.switchToTasks();
+    } catch (error) {
+      console.error("Failed to load task board:", error);
+      window.alert(t("session.taskBoard.error.loadTasks"));
+    }
+  };
+
   return (
     <header
       id="app-header"
@@ -325,7 +335,7 @@ export const Header = ({ analyticsActions, analyticsComputed, updater }: HeaderP
               if (computed.isTasksView) {
                 analyticsActions.switchToMessages();
               } else {
-                analyticsActions.switchToTasks();
+                handleLoadTasks();
               }
             }}
           />

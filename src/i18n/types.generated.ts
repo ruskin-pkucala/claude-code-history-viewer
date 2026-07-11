@@ -5,8 +5,8 @@
  * 직접 수정하지 마세요.
  *
  * 생성 명령: pnpm run generate:i18n-types
- * 생성 시간: 2026-07-09T19:32:42.773Z
- * 총 키 개수: 1835
+ * 생성 시간: 2026-07-11T04:42:05.255Z
+ * 총 키 개수: 1854
  * Namespace 수: 11
  */
 
@@ -413,7 +413,7 @@ export type AnalyticsKeys =
   | 'analytics.weeklyActivity';
 
 /**
- * session namespace의 번역 키 (227개)
+ * session namespace의 번역 키 (246개)
  * 파일: locales/{lang}/session.json
  */
 export type SessionKeys =
@@ -639,6 +639,25 @@ export type SessionKeys =
   | 'session.showJsonlFile'
   | 'session.summaryNotFound'
   | 'session.syncError'
+  | 'session.taskBoard.collapseTask'
+  | 'session.taskBoard.description'
+  | 'session.taskBoard.error.loadTasks'
+  | 'session.taskBoard.expandTask'
+  | 'session.taskBoard.inferredPhase'
+  | 'session.taskBoard.jumpToPhase'
+  | 'session.taskBoard.jumpToTask'
+  | 'session.taskBoard.lowConfidence'
+  | 'session.taskBoard.mayContainMultipleTasks'
+  | 'session.taskBoard.mediumConfidence'
+  | 'session.taskBoard.messageCount'
+  | 'session.taskBoard.navLabel'
+  | 'session.taskBoard.noPhaseDeclaration'
+  | 'session.taskBoard.noPhaseSuggestion'
+  | 'session.taskBoard.noSession'
+  | 'session.taskBoard.phaseMsgCount'
+  | 'session.taskBoard.sessionHarnessOverview'
+  | 'session.taskBoard.switchToMessages'
+  | 'session.taskBoard.title'
   | 'session.title'
   | 'sessionPicker.cancelled'
   | 'sessionPicker.empty'
@@ -3014,6 +3033,25 @@ export type TranslationKey =
   | 'session.showJsonlFile'
   | 'session.summaryNotFound'
   | 'session.syncError'
+  | 'session.taskBoard.collapseTask'
+  | 'session.taskBoard.description'
+  | 'session.taskBoard.error.loadTasks'
+  | 'session.taskBoard.expandTask'
+  | 'session.taskBoard.inferredPhase'
+  | 'session.taskBoard.jumpToPhase'
+  | 'session.taskBoard.jumpToTask'
+  | 'session.taskBoard.lowConfidence'
+  | 'session.taskBoard.mayContainMultipleTasks'
+  | 'session.taskBoard.mediumConfidence'
+  | 'session.taskBoard.messageCount'
+  | 'session.taskBoard.navLabel'
+  | 'session.taskBoard.noPhaseDeclaration'
+  | 'session.taskBoard.noPhaseSuggestion'
+  | 'session.taskBoard.noSession'
+  | 'session.taskBoard.phaseMsgCount'
+  | 'session.taskBoard.sessionHarnessOverview'
+  | 'session.taskBoard.switchToMessages'
+  | 'session.taskBoard.title'
   | 'session.title'
   | 'sessionPicker.cancelled'
   | 'sessionPicker.empty'

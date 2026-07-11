@@ -229,6 +229,7 @@
   "session.taskBoard.title": "タスクボード",
   "session.taskBoard.description": "5段階メソドロジーのタスクビュー",
   "session.taskBoard.navLabel": "タスク",
+  "session.taskBoard.error.loadTasks": "タスクボードの読み込みに失敗しました",
   "session.taskBoard.sessionHarnessOverview": "セッション Harness 概要",
   "session.taskBoard.noPhaseDeclaration": "このセッションにフェーズ宣言がないため、タスクボードを生成できません",
   "session.taskBoard.switchToMessages": "メッセージに戻る",

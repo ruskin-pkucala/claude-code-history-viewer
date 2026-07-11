@@ -229,6 +229,7 @@
   "session.taskBoard.title": "任务看板",
   "session.taskBoard.description": "五阶段方法论任务视图",
   "session.taskBoard.navLabel": "任务",
+  "session.taskBoard.error.loadTasks": "加载任务看板失败",
   "session.taskBoard.sessionHarnessOverview": "Session Harness 概览",
   "session.taskBoard.noPhaseDeclaration": "本 session 无阶段声明，无法生成任务看板",
   "session.taskBoard.switchToMessages": "切回消息视图",

@@ -368,6 +368,7 @@ export const AppLayout: React.FC<AppLayoutProps> = (props) => {
               computed.isBoardView ||
               computed.isArchiveView ||
               computed.isDailyReportsView ||
+              computed.isTasksView ||
               (isViewingGlobalStats && !computed.isSettingsView)) && (
               <div className="px-4 py-3 md:px-6 md:py-4 border-b border-border/50 bg-card/50">
                 <div className="flex items-center gap-3">

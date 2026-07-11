@@ -461,6 +461,7 @@ export function useAnalyticsNavigation() {
     switchToAnalytics,
     switchToRecentEdits,
     switchToBoard,
+    switchToTasks,
     clearTokenStats,
     setAnalyticsProjectSummary,
     setAnalyticsProjectConversationSummary,
