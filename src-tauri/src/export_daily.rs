@@ -89,7 +89,9 @@ impl DailyAggregates {
             .provider_tokens
             .entry(entry.provider.clone())
             .or_default() += entry.tokens;
-        self.total_active_minutes += entry.duration_minutes;
+        // NOTE: total_active_minutes is intentionally NOT summed here. It is
+        // already carried up from per-session aggs via merge(), and summing it
+        // here too would double-count every entry's duration_minutes.
     }
 
     fn merge(&mut self, other: DailyAggregates) {
@@ -595,6 +597,13 @@ fn build_entry_from_messages(
         }
         if let Some(dt) = parse_timestamp_utc(&m.timestamp) {
             let local = dt.with_timezone(&Local);
+            // Attribute tokens to the message's own local date, not the
+            // session's last-message date. A session that spans midnight
+            // (Day1 23:00 → Day2 01:00, attributed to Day2) must not drop its
+            // Day1 messages into Day2's chart/duration — they belong to Day1.
+            if local.date_naive() != target_date {
+                continue;
+            }
             let hour = local.time().hour() as usize;
             agg.hourly_tokens[hour] += toks;
             hour_buckets[hour] = true;
@@ -714,17 +723,23 @@ fn is_low_quality_title(text: &str) -> bool {
         return true;
     }
     // Terminal shell prompts pasted as a user turn ("admin@host:~$ mv ...").
-    if trimmed.contains('$') && trimmed.contains(' ') {
+    // The "$ " (dollar immediately followed by space) is the strong prompt
+    // marker; variable refs like "$total" / "$PATH" have no such gap and must
+    // survive as real prompts.
+    if trimmed.contains("$ ") {
         return true;
     }
     // Leading `#`/`>` block: markdown heading / quoted log dump.
     if trimmed.starts_with('#') || trimmed.starts_with('>') {
         return true;
     }
-    // Pure error stack ("Error: ...", "... error: ...", "API Error: ...").
+    // Pure error stack ("Error: ...", "... error: ...", "API Error: <code> ...").
+    // `starts_with("API Error:")` catches the real auth/API error payload
+    // ("API Error: 400 [1211]...") without filtering a prompt that merely
+    // discusses the error ("我在调试 API Error 时发现 bug").
     if trimmed.starts_with("Error")
         || trimmed.starts_with("error:")
-        || trimmed.contains("API Error")
+        || trimmed.starts_with("API Error:")
         || trimmed.contains(" error:")
         || trimmed.contains("Traceback (most recent call last)")
     {
@@ -1447,6 +1462,41 @@ mod tests {
     }
 
     #[test]
+    fn is_low_quality_keeps_api_error_discussion_but_filters_errors() {
+        // Real auth/API errors surface as "API Error: <code> ..." — filter these.
+        assert!(is_low_quality_title("API Error: 400 [1211][模型不存在]"));
+        assert!(is_low_quality_title(
+            "API Error: 400 error, status code: 400, status: 400 Bad Request"
+        ));
+        // But a real prompt that merely mentions "API Error" must survive.
+        assert!(!is_low_quality_title(
+            "我在调试 API Error 的时候发现了一个边界 bug"
+        ));
+        assert!(!is_low_quality_title(
+            "How to handle OpenAI API Error retries"
+        ));
+        // "API Error" with no colon is discussion, not the error itself.
+        assert!(!is_low_quality_title(
+            "API Error 全部说明了。身份验证已完成"
+        ));
+    }
+
+    #[test]
+    fn is_low_quality_keeps_dollar_variable_but_filters_shell_prompt() {
+        // Shell prompt pasted as a user turn ("admin@host:~$ mv ...") — the
+        // "$ " (dollar + space) is the strong prompt marker. Filter these.
+        assert!(is_low_quality_title("admin@host:~$ mv old_dir new_dir"));
+        assert!(is_low_quality_title("user@host:~$ git status"));
+        // But variable references in a real prompt ("$total", "$PATH") must
+        // survive — there is no "$ " (dollar immediately followed by space).
+        assert!(!is_low_quality_title("帮我计算 $total 和 $count 的总和"));
+        assert!(!is_low_quality_title(
+            "How to fix the $PATH variable on macOS"
+        ));
+        assert!(!is_low_quality_title("bashrc 里 $HOME 怎么设置才正确"));
+    }
+
+    #[test]
     fn is_low_quality_detects_too_short() {
         assert!(is_low_quality_title("继续"));
         assert!(is_low_quality_title("ok"));
@@ -1580,6 +1630,35 @@ mod tests {
         // UTC 00:30 in +08 = local 08:30 → bucket 8.
         // (100 + 200) counted once = 300, not 900.
         assert_eq!(agg.hourly_tokens[8], 300, "multi-row turn must be deduped");
+    }
+
+    #[test]
+    fn cross_midnight_excludes_prior_day_hour_from_target_day() {
+        // Session spans midnight (local): a message at Day1 23:30 local and
+        // one at Day2 01:00 local. The session is attributed to Day2 (its
+        // last-message day). The Day1 message's hour bucket (23) must NOT
+        // bleed into Day2's chart/duration — only Day2's hour (1) counts.
+        // UTC 15:30 in +08 = local 07-09 23:30; UTC 17:00 in +08 = local 07-10 01:00.
+        let target = NaiveDate::from_ymd_opt(2026, 7, 10).unwrap();
+        let day1_msg = msg(
+            "2026-07-09T15:30:00Z",
+            "assistant",
+            Some(usage_pair(100, 200)),
+        );
+        let day2_msg = msg(
+            "2026-07-09T17:00:00Z",
+            "assistant",
+            Some(usage_pair(50, 80)),
+        );
+        let (entry, agg) =
+            build_entry_from_messages("s", "proj", None, &[day1_msg, day2_msg], target).unwrap();
+        // Day2 local hour 1 only → 1 bucket × 60 = 60 min (not 120).
+        assert_eq!(entry.duration_minutes, 60, "prior-day hour must not count");
+        assert!(!entry.hour_buckets[23], "Day1 hour 23 must be excluded");
+        assert!(entry.hour_buckets[1], "Day2 hour 1 must be counted");
+        // Only Day2's tokens (50+80=130) land in the chart; Day1's (100+200=300) do not.
+        assert_eq!(agg.hourly_tokens[1], 130);
+        assert_eq!(agg.hourly_tokens[23], 0, "prior-day tokens must not bleed");
     }
 
     #[test]
@@ -1830,6 +1909,39 @@ mod tests {
         assert_eq!(a.provider_tokens.get("claude"), Some(&150));
         assert_eq!(a.provider_tokens.get("zcode"), Some(&25));
         assert_eq!(a.total_active_minutes, 45);
+    }
+
+    #[test]
+    fn merge_entry_then_merge_does_not_double_count_active_minutes() {
+        // Mirrors collect_entries: for each provider it folds per-entry
+        // buckets via merge_entry, then folds the provider's sub_agg (which
+        // already carries every entry's duration_minutes) via merge.
+        // total_active_minutes must end up at Σduration, not 2×Σduration.
+        let entry = DailyEntry {
+            project_name: "p".into(),
+            first_time_local: Local::now(),
+            last_time_local: Local::now(),
+            title: "t".into(),
+            tokens: 100,
+            messages: 1,
+            duration_minutes: 60,
+            hour_buckets: [false; 24],
+            provider: "claude".into(),
+        };
+        // sub_agg is what build_entry_from_messages produced for this session:
+        // total_active_minutes already == entry.duration_minutes.
+        let mut sub_agg = DailyAggregates::default();
+        sub_agg.total_active_minutes = 60;
+
+        let mut top = DailyAggregates::default();
+        top.merge_entry(&entry); // stamps provider_tokens + (must not) duration
+        top.merge(sub_agg); // folds hourly/provider/model + duration
+        assert_eq!(
+            top.total_active_minutes, 60,
+            "duration must not be double-counted"
+        );
+        // provider_tokens still works via merge_entry (sub_agg carries none).
+        assert_eq!(top.provider_tokens.get("claude"), Some(&100));
     }
 
     // Touch MessageContent import so unused-import lint stays clean if the
