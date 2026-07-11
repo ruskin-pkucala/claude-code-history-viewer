@@ -17,7 +17,7 @@
 //!   `parse_line_simd` does, so the shared aggregator sees a uniform
 //!   `ClaudeMessage` shape across providers.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::BufRead;
 use std::path::{Path, PathBuf};
@@ -28,7 +28,9 @@ use rayon::prelude::*;
 
 use crate::cli_args::extract_flag_value;
 use crate::commands::fs_utils::atomic_rename;
-use crate::commands::stats::{build_session_token_stats_from_messages, StatsMode};
+use crate::commands::stats::{
+    build_session_token_stats_from_messages, dedup_token_totals, StatsMode,
+};
 use crate::models::{ClaudeMessage, ClaudeProject, ClaudeSession, RawLogEntry, SessionTokenStats};
 use crate::providers;
 
@@ -567,13 +569,27 @@ fn build_entry_from_messages(
     // for the v2 charts. Only count messages that carry usage; the helper's
     // inclusion rules (meta/sidechain) are already reflected in the messages
     // slice we received.
+    //
+    // Dedup by `(session_id, message_id|uuid)` — the same key stats.rs uses
+    // (#283). An assistant turn split across N JSONL rows shares one
+    // message.id and identical usage; without dedup the chart would count
+    // the turn's tokens N× and diverge from the headline total.
     let mut agg = DailyAggregates::default();
     let mut hour_buckets = [false; 24];
+    let mut seen_usage_keys: HashSet<String> = HashSet::with_capacity(messages.len());
     for m in messages {
         let Some(usage) = m.usage.as_ref() else {
             continue;
         };
-        let toks = token_usage_total(usage);
+        // Returns (in, out, cache_c, cache_r, total); total is 0 when the key
+        // was already counted this session.
+        let (_, _, _, _, toks) = dedup_token_totals(
+            &mut seen_usage_keys,
+            session_id,
+            m.message_id.as_deref(),
+            &m.uuid,
+            usage,
+        );
         if toks == 0 {
             continue;
         }
@@ -609,18 +625,6 @@ fn build_entry_from_messages(
     };
 
     Some((entry, agg))
-}
-
-/// Sum all token fields a `TokenUsage` carries (input + output + cache +
-/// reasoning). Mirrors the billing-total definition used by stats.rs so the
-/// hourly chart adds up to the same headline.
-fn token_usage_total(u: &crate::models::TokenUsage) -> u64 {
-    let mut total = 0u64;
-    total += u64::from(u.input_tokens.unwrap_or(0));
-    total += u64::from(u.output_tokens.unwrap_or(0));
-    total += u64::from(u.cache_creation_input_tokens.unwrap_or(0));
-    total += u64::from(u.cache_read_input_tokens.unwrap_or(0));
-    total
 }
 
 /// Title fallback chain (plan v2):
@@ -1554,6 +1558,28 @@ mod tests {
         assert_eq!(entry.duration_minutes, 120);
         assert!(entry.hour_buckets[8]);
         assert!(entry.hour_buckets[9]);
+    }
+
+    #[test]
+    fn hourly_tokens_dedup_multirow_assistant_turn() {
+        // A single assistant turn is split across 3 JSONL rows that share the
+        // same message.id and carry identical usage. The hourly chart must
+        // count the turn's tokens once, not 3× (matches stats.rs #283 dedup).
+        let target = NaiveDate::from_ymd_opt(2026, 7, 10).unwrap();
+        let mut rows = Vec::new();
+        for _ in 0..3 {
+            let mut m = msg(
+                "2026-07-10T00:30:00Z",
+                "assistant",
+                Some(usage_pair(100, 200)),
+            );
+            m.message_id = Some("msg_dup_1".to_string());
+            rows.push(m);
+        }
+        let (_entry, agg) = build_entry_from_messages("s", "proj", None, &rows, target).unwrap();
+        // UTC 00:30 in +08 = local 08:30 → bucket 8.
+        // (100 + 200) counted once = 300, not 900.
+        assert_eq!(agg.hourly_tokens[8], 300, "multi-row turn must be deduped");
     }
 
     #[test]
