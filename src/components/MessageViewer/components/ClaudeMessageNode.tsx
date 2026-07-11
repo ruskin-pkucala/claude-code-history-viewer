@@ -424,7 +424,12 @@ export const ClaudeMessageNode = React.memo(({
                     skipText={
                       (message.type === "assistant" && !messageFilter.contentTypes.text) ||
                       (message.type === "assistant" &&
-                      !!extractClaudeMessageContent(message))
+                      !!extractClaudeMessageContent(message)) ||
+                      // User messages: MessageContentDisplay already renders the text in a blue bubble,
+                      // so skip the text item in ClaudeContentArrayRenderer to avoid duplicate display
+                      (message.type === "user" &&
+                        Array.isArray(message.content) &&
+                        !!extractClaudeMessageContent(message))
                     }
                     skipThinking={message.type === "assistant" && !messageFilter.contentTypes.thinking}
                     skipCommands={message.type === "assistant" && !messageFilter.contentTypes.commands}
