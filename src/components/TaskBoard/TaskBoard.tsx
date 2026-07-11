@@ -1,13 +1,15 @@
 /**
  * TaskBoard - 任务看板主组件
  *
- * 从 store 取 messages,用 useMemo 派生 tasks(经 extractTaskLabels→extractTasks→extractPhaseSegments)。
- * 渲染:空 messages → 提示选择 session;tasks 为空 → 无阶段声明空状态;
+ * 双数据源:
+ * 1. taskdoc(优先):异步加载 LLM 生成的 taskdoc markdown,parseTaskdoc 解析。
+ * 2. 启发式管道(fallback):无 taskdoc 时走 extractTaskLabels→extractTasks→extractPhaseSegments。
+ *
+ * 渲染:空 messages → 提示选择 session;无 taskdoc 且无阶段声明 → 空状态;
  * 顶部 session 级 harness 概览 + 卡片网格。
- * 设计依据见 task_plan.md Step4「TaskBoard」节。
  */
 
-import { useMemo, useCallback } from 'react';
+import { useMemo, useCallback, useEffect, useState, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAppStore } from '@/store/useAppStore';
 import type { ClaudeMessage } from '@/types';
@@ -15,8 +17,19 @@ import { extractTaskLabels } from './helpers/extractTaskLabels';
 import { extractTasks } from './helpers/extractTasks';
 import { extractPhaseSegments } from './helpers/extractPhaseSegments';
 import type { SessionTask, HarnessUsage } from './types';
+import type { Taskdoc } from './helpers/parseTaskdoc';
+import { parseTaskdoc } from './helpers/parseTaskdoc';
+import { listTaskdocs, readTaskdoc } from '@/services/taskdocApi';
 import { TaskCard } from './TaskCard';
 import { HarnessBadges } from './HarnessBadges';
+
+/** 默认 taskdoc 目录:~/.claude-history-viewer/taskdocs/ */
+const DEFAULT_TASKDOC_DIR = (() => {
+  // lazy: Windows 默认路径。非 Windows 用户需在 settings 配置。
+  // 升级触发:加 settings UI 输入框后改为动态检测 home 目录。
+  const home = process.env.USERPROFILE ?? process.env.HOME ?? '';
+  return home ? `${home}/.claude-history-viewer/taskdocs` : '';
+})();
 
 /** 从多个 task 的 harness 聚合出 session 级 harness */
 function aggregateSessionHarness(tasks: SessionTask[]): HarnessUsage {
@@ -100,13 +113,58 @@ function NoSessionState() {
 /**
  * 任务看板主组件。
  * 跳转接线:navigateToMessage → setAnalyticsCurrentView('messages')。
- * 不需灌缓存:看板从 store.messages 派生,点跳转时 messages 必在。
+ * 双数据源:taskdoc(优先) → 启发式管道(fallback)。
  */
 export function TaskBoard() {
   const messages = useAppStore((s) => s.messages);
+  const selectedSession = useAppStore((s) => s.selectedSession);
+  const taskdocDir = useAppStore(
+    (s) => s.userMetadata.settings.taskdocDir ?? DEFAULT_TASKDOC_DIR,
+  );
 
-  // 派生 tasks:extractTaskLabels → extractTasks → 每任务 extractPhaseSegments
-  const tasks = useMemo(() => {
+  // --- taskdoc 异步加载 ---
+  const [taskdoc, setTaskdoc] = useState<Taskdoc | null>(null);
+  const sessionIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const sid = selectedSession?.actual_session_id ?? selectedSession?.session_id ?? null;
+    if (!sid || !taskdocDir) {
+      setTaskdoc(null);
+      sessionIdRef.current = null;
+      return;
+    }
+    // 同一 session 不重复加载
+    if (sid === sessionIdRef.current) return;
+    sessionIdRef.current = sid;
+
+    let cancelled = false;
+
+    listTaskdocs(taskdocDir)
+      .then((list) => {
+        if (cancelled) return;
+        // 按 session UUID 匹配 taskdoc 文件
+        const match = list.find((m) => m.session === sid);
+        if (!match) {
+          setTaskdoc(null);
+          return;
+        }
+        return readTaskdoc(match.fileName, taskdocDir);
+      })
+      .then((md) => {
+        if (cancelled || !md) return;
+        const parsed = parseTaskdoc(md);
+        setTaskdoc(parsed);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setTaskdoc(null);
+      });
+
+    return () => { cancelled = true; };
+  }, [selectedSession, taskdocDir]);
+
+  // --- 启发式管道(fallback) ---
+  const heuristicTasks = useMemo(() => {
     const tags = extractTaskLabels(messages as ClaudeMessage[]);
     const rawTasks = extractTasks(tags, messages as ClaudeMessage[]);
     return rawTasks.map((t) => ({
@@ -114,6 +172,55 @@ export function TaskBoard() {
       phases: extractPhaseSegments(tags, messages as ClaudeMessage[], t.startIdx, t.endIdx),
     }));
   }, [messages]);
+
+  // --- 数据源选择:taskdoc 优先,启发式 fallback ---
+  const tasks: SessionTask[] = useMemo(() => {
+    if (taskdoc && taskdoc.tasks.length > 0) {
+      // taskdoc → SessionTask 适配(后续步骤 5 做 PhaseStream UI 时完善)
+      // 当前:仅用 taskdoc 的 task 级信息填充 SessionTask 骨架
+      return taskdoc.tasks.map((td, i) => ({
+        id: `taskdoc-${i}`,
+        startIdx: td.startIdx,
+        endIdx: td.endIdx,
+        confidence: 'high' as const, // taskdoc 是 LLM 生成,置信度高
+        messageCount: td.messageCount,
+        summary: td.summary,
+        leadUuid: td.phases[0]?.leadUuid ?? '',
+        harness: {
+          agentCalls: [],
+          skills: [],
+          planningFiles: false,
+          automemoryWrites: false,
+          basicMemory: false,
+          slashCommands: [],
+          decisionPoints: 0,
+          hasCommit: false,
+          hasPlanningDoc: false,
+        },
+        phases: td.phases.map((p) => ({
+          phase: p.phase,
+          startIdx: p.startIdx,
+          endIdx: p.endIdx,
+          messageCount: p.messageCount,
+          summary: p.harnessValue,
+          harness: {
+            agentCalls: p.toolCalls.map((tc) => ({ type: tc.name, count: tc.count })),
+            skills: [],
+            planningFiles: false,
+            automemoryWrites: false,
+            basicMemory: false,
+            slashCommands: [],
+            decisionPoints: 0,
+            hasCommit: false,
+            hasPlanningDoc: false,
+          },
+          leadUuid: p.leadUuid,
+          inferred: p.inferred,
+        })),
+      }));
+    }
+    return heuristicTasks;
+  }, [taskdoc, heuristicTasks]);
 
   // session 级 harness 聚合
   const sessionHarness = useMemo(() => aggregateSessionHarness(tasks), [tasks]);

@@ -89,6 +89,9 @@ export interface UserSettings {
   /** Absolute path to the daily-report directory scanned by the Daily Reports view.
    *  When unset, the viewer falls back to the platform default. */
   dailyReportDir?: string;
+  /** Absolute path to the taskdoc directory scanned by the Task Board view.
+   *  When unset, falls back to `~/.claude-history-viewer/taskdocs/`. */
+  taskdocDir?: string;
 }
 
 // ============================================================================
