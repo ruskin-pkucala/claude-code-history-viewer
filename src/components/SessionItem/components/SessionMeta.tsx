@@ -33,7 +33,11 @@ export const SessionMeta: React.FC<SessionMetaProps> = ({
         <span title={t("session.item.lastModified")}>
           <Clock className="w-3 h-3" />
         </span>
-        {formatTimeAgo(session.last_modified)}
+        {/* lazy: 显示键与 SessionList 排序键对齐——优先真实会话时间(last_message_time),
+            fallback 文件 mtime。否则文件被同步/迁移触碰 mtime 后,所有 session 显示时间
+            坍缩到触碰时刻(如"昨天9:03"),让用户误以为排序失效。升级触发: 后端为空 session
+            时 last_message_time fallback 到 Utc::now(),空 session 会显示"刚刚",可接受。 */}
+        {formatTimeAgo(session.last_message_time || session.last_modified)}
       </span>
       <span
         className={cn(
