@@ -176,10 +176,12 @@ pub fn scan_projects() -> Result<Vec<ClaudeProject>, String> {
             .filter(|s| !s.is_empty())
             .map(String::from);
 
-        // Prefer the conversation name; fall back to summary, then uuid prefix.
+        // Display-name priority: name > summary_first_line > first_human_text > uuid prefix.
+        // `summary` is multi-paragraph markdown — use only its first line for display.
         let display_name = name
             .clone()
-            .or_else(|| summary.clone())
+            .or_else(|| summary.as_deref().and_then(summary_first_line))
+            .or_else(|| chat_messages.and_then(|arr| first_human_text(arr)))
             .unwrap_or_else(|| short_id(&conv_uuid));
 
         sessions.push(ClaudeSession {
@@ -569,9 +571,11 @@ fn build_session_from_conversation(conv: &Value, conv_uuid: &str) -> ClaudeSessi
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
         .map(String::from);
+    // Display-name priority: name > summary_first_line > first_human_text > uuid prefix.
     let display_name = name
         .clone()
-        .or_else(|| summary.clone())
+        .or_else(|| summary.as_deref().and_then(summary_first_line))
+        .or_else(|| chat_messages.and_then(|arr| first_human_text(arr)))
         .unwrap_or_else(|| short_id(conv_uuid));
 
     ClaudeSession {
@@ -665,6 +669,89 @@ fn message_value_has_tool_use(msg: &Value) -> bool {
             .any(|b| b.get("type").and_then(Value::as_str) == Some("tool_use")),
         _ => false,
     }
+}
+
+// ============================================================================
+// Display-name helpers
+// ============================================================================
+
+/// Maximum length for a display name derived from `summary` or user text.
+const DISPLAY_NAME_MAX_LEN: usize = 80;
+
+/// Extract a short display name from a long `summary` field.
+///
+/// Claude.ai's `summary` is multi-paragraph markdown (e.g. "Conversation
+/// overview** This was a deep, multi-session..."), not a short title. This
+/// function takes the first line, strips inline markdown bold/italic markers,
+/// and truncates to [`DISPLAY_NAME_MAX_LEN`].
+fn summary_first_line(summary: &str) -> Option<String> {
+    let first_line = summary.lines().next()?.trim();
+    if first_line.is_empty() {
+        return None;
+    }
+    // Strip inline markdown bold (**) and italic (* or _) markers anywhere.
+    let cleaned: String = first_line
+        .chars()
+        .filter(|&c| c != '*' && c != '_')
+        .collect::<String>()
+        .trim()
+        .to_string();
+    if cleaned.is_empty() {
+        return None;
+    }
+    Some(truncate_display_name(&cleaned))
+}
+
+/// Truncate text to [`DISPLAY_NAME_MAX_LEN`], appending "…" if truncated.
+fn truncate_display_name(text: &str) -> String {
+    if text.len() <= DISPLAY_NAME_MAX_LEN {
+        text.to_string()
+    } else {
+        // Find a word boundary near the limit to avoid mid-word cuts.
+        let mut end = DISPLAY_NAME_MAX_LEN;
+        while end > DISPLAY_NAME_MAX_LEN.saturating_sub(20) && !text.is_char_boundary(end) {
+            end -= 1;
+        }
+        // Try to break at a space near the limit.
+        if let Some(space_pos) = text[..end].rfind(' ') {
+            if end - space_pos < 20 {
+                end = space_pos;
+            }
+        }
+        format!("{}…", &text[..end])
+    }
+}
+
+/// Extract the first human message's text from `chat_messages` for use as a
+/// display-name fallback. Skips empty messages and tool-result-only messages.
+fn first_human_text(chat_messages: &[Value]) -> Option<String> {
+    for msg in chat_messages {
+        if msg.get("sender").and_then(Value::as_str) != Some("human") {
+            continue;
+        }
+        // Try `text` field first (simple string content).
+        if let Some(text) = msg.get("text").and_then(Value::as_str) {
+            let trimmed = text.trim();
+            if !trimmed.is_empty() {
+                return Some(truncate_display_name(trimmed));
+            }
+        }
+        // Try `content` array — look for a `text` block.
+        if let Some(blocks) = msg.get("content").and_then(Value::as_array) {
+            for block in blocks {
+                if block.get("type").and_then(Value::as_str) != Some("text") {
+                    continue;
+                }
+                if let Some(text) = block.get("text").and_then(Value::as_str) {
+                    let trimmed = text.trim();
+                    if !trimmed.is_empty() {
+                        return Some(truncate_display_name(trimmed));
+                    }
+                }
+            }
+        }
+    }
+    None
 }
 
 fn message_value_has_tool_use_ref(content: Option<&Value>) -> bool {
@@ -812,6 +899,81 @@ mod tests {
         });
         let s = build_session_from_conversation(&conv, "abc12345-aaaa");
         assert_eq!(s.project_name, "only summary");
+    }
+
+    #[test]
+    fn build_session_truncates_long_summary_to_first_line() {
+        // Claude.ai's `summary` is multi-paragraph markdown, not a short title.
+        // Display name should only use the first line, stripped of markdown.
+        let conv = json!({
+            "uuid": "abc12345-aaaa",
+            "summary": "Conversation overview** This was a deep, multi-session technical conversation about optimizing a Claude Code harness\n\nSecond paragraph that should not appear.",
+            "chat_messages": []
+        });
+        let s = build_session_from_conversation(&conv, "abc12345-aaaa");
+        // First line, inline markdown stripped, truncated to 80 chars + …
+        assert!(s
+            .project_name
+            .starts_with("Conversation overview This was a deep"));
+        assert!(!s.project_name.contains("Second paragraph"));
+        assert!(!s.project_name.contains('*'));
+        // Full summary preserved on the summary field for tooltip/search.
+        assert!(s.summary.as_deref().unwrap().contains("Second paragraph"));
+    }
+
+    #[test]
+    fn build_session_falls_back_to_first_human_text() {
+        // No name, no summary — use first human message text.
+        let conv = json!({
+            "uuid": "abc12345-aaaa",
+            "chat_messages": [
+                { "sender": "human", "created_at": "2026-01-01T00:00:00Z",
+                  "content": [{ "type": "text", "text": "Help me debug this Rust code" }] },
+                { "sender": "assistant", "created_at": "2026-01-01T00:01:00Z",
+                  "content": [{ "type": "text", "text": "Sure" }] }
+            ]
+        });
+        let s = build_session_from_conversation(&conv, "abc12345-aaaa");
+        assert_eq!(s.project_name, "Help me debug this Rust code");
+    }
+
+    #[test]
+    fn build_session_falls_back_to_short_id_when_all_missing() {
+        // No name, no summary, no human messages with text.
+        let conv = json!({
+            "uuid": "abc12345-aaaa",
+            "chat_messages": [
+                { "sender": "assistant", "created_at": "2026-01-01T00:00:00Z", "content": [] }
+            ]
+        });
+        let s = build_session_from_conversation(&conv, "abc12345-aaaa");
+        assert_eq!(s.project_name, "abc12345");
+    }
+
+    #[test]
+    fn summary_first_line_strips_markdown_and_truncates() {
+        // Leading "**Conversation overview**" bold marker is stripped.
+        let s = "**Conversation overview** This was a deep session";
+        let result = summary_first_line(s).unwrap();
+        assert!(result.starts_with("Conversation overview"));
+        assert!(!result.starts_with("**"));
+    }
+
+    #[test]
+    fn summary_first_line_returns_none_for_empty() {
+        assert!(summary_first_line("").is_none());
+        assert!(summary_first_line("   \n\n  ").is_none());
+    }
+
+    #[test]
+    fn truncate_display_name_respects_boundary() {
+        let long = "a".repeat(100);
+        let t = truncate_display_name(&long);
+        // 80 ASCII bytes + "…" (3 UTF-8 bytes) = 83 bytes.
+        assert!(t.len() <= 83);
+        assert!(t.ends_with('…'));
+        let short = "short text";
+        assert_eq!(truncate_display_name(short), "short text");
     }
 
     #[test]
