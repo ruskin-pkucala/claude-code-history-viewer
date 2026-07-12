@@ -653,6 +653,11 @@ fn process_session_file_for_global_stats(
     // #283: stream entries one at a time with owned-key dedup so we never
     // buffer parsed log entries (which can carry MB-sized `content` payloads).
     let mut seen_usage_keys: HashSet<String> = HashSet::new();
+    // Dates this session has already touched — each session contributes exactly
+    // one session_count to each day it was active (not one per message). Without
+    // this, the global daily_stats.session_count stayed 0 (bug surfaced by the
+    // DailyReportViewer overview table).
+    let mut seen_dates: HashSet<String> = HashSet::new();
 
     // Use SIMD-accelerated line detection
     let line_ranges = find_line_ranges(&mmap);
@@ -750,13 +755,17 @@ fn process_session_file_for_global_stats(
             .daily_stats
             .entry(date.clone())
             .or_insert_with(|| DailyStats {
-                date,
+                date: date.clone(),
                 ..Default::default()
             });
         daily_entry.total_tokens += tokens;
         daily_entry.input_tokens += input_tokens;
         daily_entry.output_tokens += output_tokens;
         daily_entry.message_count += 1;
+        // Count this session once per day it touches.
+        if seen_dates.insert(date.clone()) {
+            daily_entry.session_count += 1;
+        }
 
         // Track tool usage
         track_tool_usage_from_global_entry(&entry, &mut stats.tool_usage);
@@ -829,6 +838,10 @@ fn build_global_session_file_stats_from_messages(
     let mut session_timestamps: Vec<DateTime<Utc>> = Vec::new();
     // #283: counts rows but only adds usage once per (session_id, message.id).
     let mut seen_usage_keys: HashSet<String> = HashSet::with_capacity(messages.len());
+    // Each session contributes one session_count per day it touches (not per
+    // message). Without this the global daily_stats.session_count stayed 0 for
+    // non-Claude providers (bug surfaced by the DailyReportViewer overview).
+    let mut seen_dates: HashSet<String> = HashSet::new();
 
     let has_date_filter = s_limit.is_some() || e_limit.is_some();
 
@@ -893,13 +906,17 @@ fn build_global_session_file_stats_from_messages(
                 .daily_stats
                 .entry(date.clone())
                 .or_insert_with(|| DailyStats {
-                    date,
+                    date: date.clone(),
                     ..Default::default()
                 });
             daily_entry.total_tokens += tokens;
             daily_entry.input_tokens += input_tokens;
             daily_entry.output_tokens += output_tokens;
             daily_entry.message_count += 1;
+            // Count this session once per day it touches.
+            if seen_dates.insert(date.clone()) {
+                daily_entry.session_count += 1;
+            }
         }
 
         // Track tool usage
@@ -987,6 +1004,8 @@ fn collect_provider_global_file_stats(
                 provider,
                 ..Default::default()
             };
+            // Each session contributes one session_count per day it touches.
+            let mut seen_dates: HashSet<String> = HashSet::new();
             if let Ok(messages) = providers::antigravity::load_messages(&session.file_path) {
                 for message in &messages {
                     track_tool_usage(message, &mut stats.tool_usage);
@@ -1043,13 +1062,17 @@ fn collect_provider_global_file_stats(
                         .daily_stats
                         .entry(date.clone())
                         .or_insert_with(|| DailyStats {
-                            date,
+                            date: date.clone(),
                             ..Default::default()
                         });
                 daily_entry.total_tokens += total_tokens;
                 daily_entry.input_tokens += input_tokens;
                 daily_entry.output_tokens += record.output_tokens;
                 daily_entry.message_count += 1;
+                // Count this session once per day it touches.
+                if seen_dates.insert(date.clone()) {
+                    daily_entry.session_count += 1;
+                }
 
                 let hour = record.timestamp.hour() as u8;
                 let day = record.timestamp.weekday().num_days_from_sunday() as u8;
@@ -3162,6 +3185,7 @@ pub async fn get_project_stats_summary(
             entry.input_tokens += daily.input_tokens;
             entry.output_tokens += daily.output_tokens;
             entry.message_count += daily.message_count;
+            entry.session_count += daily.session_count;
         }
 
         // Aggregate activity data
@@ -3760,6 +3784,7 @@ pub async fn get_global_stats_summary(
             entry.input_tokens += daily.input_tokens;
             entry.output_tokens += daily.output_tokens;
             entry.message_count += daily.message_count;
+            entry.session_count += daily.session_count;
         }
 
         // Aggregate activity data
