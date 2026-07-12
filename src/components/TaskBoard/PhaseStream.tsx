@@ -19,7 +19,45 @@ import {
 } from 'lucide-react';
 import type { TaskdocPhase, PhaseFlags } from './helpers/parseTaskdoc';
 import type { Phase } from './helpers/parseTaskdoc';
+import { Markdown } from '@/components/common/Markdown';
 import { cn } from '@/lib/utils';
+
+/**
+ * outcome 语义色判定(改动 H)。
+ * lazy: 关键词匹配不保证 100% 准,天花板是"覆盖常见协议 outcome 词"。
+ * 升级触发:outcome 语义色不准时扩关键词表或改用结构化 outcome 字段。
+ */
+function outcomeColor(outcome: string): string {
+  const lower = outcome.toLowerCase();
+  // 通过/采纳 → 绿
+  if (lower.includes('通过') || lower.includes('采纳') || lower.includes('pass')) {
+    return 'text-emerald-600 dark:text-emerald-400';
+  }
+  // 叫停/否决/拒绝 → 红
+  if (lower.includes('叫停') || lower.includes('否决') || lower.includes('拒绝') || lower.includes('stop')) {
+    return 'text-red-600 dark:text-red-400';
+  }
+  // 退回/重审/暂缓 → 橙
+  if (lower.includes('退回') || lower.includes('重审') || lower.includes('暂缓') || lower.includes('return')) {
+    return 'text-amber-600 dark:text-amber-400';
+  }
+  return 'text-muted-foreground';
+}
+
+/**
+ * verification result 语义色判定(改动 H)。
+ * lazy: 同 outcomeColor,关键词匹配天花板。
+ */
+function verificationResultColor(result: string): string {
+  const lower = result.toLowerCase();
+  if (lower.includes('通过') || lower.includes('0 error') || lower.includes('passed') || lower.includes('success')) {
+    return 'text-emerald-600 dark:text-emerald-400';
+  }
+  if (lower.includes('失败') || lower.includes('error') || lower.includes('fail')) {
+    return 'text-red-600 dark:text-red-400';
+  }
+  return 'text-foreground';
+}
 
 /** 阶段 → 语义色(Tailwind bg) */
 const PHASE_COLORS: Record<Phase, string> = {
@@ -151,33 +189,37 @@ function PhaseContainerImpl({
 
       {/* 展开内容 */}
       {open && (
-        <div className="px-3 pb-3 space-y-2 border-t border-border/30">
+        <div className="px-3 pb-3 divide-y divide-border/30">
           {/* flags badge 行(全量) */}
-          <FlagsBadges flags={p.flags} />
-
-          {/* thinking(为什么这么想) */}
-          {p.thinking && (
-            <div>
-              <span className="text-2xs font-semibold text-muted-foreground block mb-0.5">
-                {t('session.taskBoard.thinkingLabel', { defaultValue: 'Thinking' })}
-              </span>
-              <p className="text-xs text-foreground leading-relaxed">{p.thinking}</p>
+          {p.flags && (
+            <div className="pt-2 first:pt-0">
+              <FlagsBadges flags={p.flags} />
             </div>
           )}
 
-          {/* harnessValue(做了什么 + 价值) */}
+          {/* thinking(为什么这么想)— 改动 F:用 Markdown */}
+          {p.thinking && (
+            <div className="pt-2 first:pt-0">
+              <span className="text-2xs font-semibold text-muted-foreground block mb-0.5">
+                {t('session.taskBoard.thinkingLabel', { defaultValue: 'Thinking' })}
+              </span>
+              <Markdown className="prose-sm max-w-none">{p.thinking}</Markdown>
+            </div>
+          )}
+
+          {/* harnessValue(做了什么 + 价值)— 改动 F:用 Markdown */}
           {p.harnessValue && p.harnessValue !== '无显著' && (
-            <div>
+            <div className="pt-2 first:pt-0">
               <span className="text-2xs font-semibold text-muted-foreground block mb-0.5">
                 {t('session.taskBoard.harnessValueLabel', { defaultValue: 'Harness Value' })}
               </span>
-              <p className="text-xs text-foreground leading-relaxed">{p.harnessValue}</p>
+              <Markdown className="prose-sm max-w-none">{p.harnessValue}</Markdown>
             </div>
           )}
 
           {/* 工具调用详情(带 note) */}
           {p.toolCalls.length > 0 && (
-            <div>
+            <div className="pt-2 first:pt-0">
               <span className="text-2xs font-semibold text-muted-foreground block mb-0.5">
                 {t('session.taskBoard.toolCallsLabel', { defaultValue: 'Tool Calls' })}
               </span>
@@ -187,7 +229,7 @@ function PhaseContainerImpl({
 
           {/* 关键问题(结构化) */}
           {p.keyIssues.length > 0 && (
-            <div>
+            <div className="pt-2 first:pt-0">
               <span className="text-2xs font-semibold text-muted-foreground block mb-0.5">
                 {t('session.taskBoard.keyIssuesLabel', { defaultValue: 'Key Issues' })}
               </span>
@@ -208,7 +250,7 @@ function PhaseContainerImpl({
 
           {/* 关键决策(结构化) */}
           {p.keyDecisions.length > 0 && (
-            <div>
+            <div className="pt-2 first:pt-0">
               <span className="text-2xs font-semibold text-muted-foreground block mb-0.5">
                 {t('session.taskBoard.keyDecisionsLabel', { defaultValue: 'Key Decisions' })}
               </span>
@@ -227,9 +269,9 @@ function PhaseContainerImpl({
             </div>
           )}
 
-          {/* compliance 事件列表 */}
+          {/* compliance 事件列表 — 改动 H:outcome 语义色 */}
           {p.compliance.length > 0 && (
-            <div>
+            <div className="pt-2 first:pt-0">
               <span className="text-2xs font-semibold text-muted-foreground block mb-0.5">
                 {t('session.taskBoard.complianceLabel', { defaultValue: 'Compliance' })}
               </span>
@@ -240,7 +282,9 @@ function PhaseContainerImpl({
                     <span>
                       <span className="font-medium">{c.protocol}</span>
                       <span className="text-muted-foreground">: {c.how}</span>
-                      {c.outcome && <span className="text-muted-foreground"> → {c.outcome}</span>}
+                      {c.outcome && (
+                        <span className={outcomeColor(c.outcome)}> → {c.outcome}</span>
+                      )}
                     </span>
                   </li>
                 ))}
@@ -248,9 +292,9 @@ function PhaseContainerImpl({
             </div>
           )}
 
-          {/* verification(仅验证阶段) */}
+          {/* verification(仅验证阶段)— 改动 H:result 语义色 */}
           {isVerified && p.verification && (
-            <div className="p-2 bg-emerald-50 dark:bg-emerald-900/20 rounded">
+            <div className="pt-2 first:pt-0 p-2 bg-emerald-50 dark:bg-emerald-900/20 rounded">
               <span className="text-2xs font-semibold text-emerald-700 dark:text-emerald-400 flex items-center gap-1 mb-1">
                 <CheckCircle className="w-3 h-3" />
                 {t('session.taskBoard.verificationLabel', { defaultValue: 'Verification' })}
@@ -259,7 +303,7 @@ function PhaseContainerImpl({
                 <p className="text-xs text-foreground"><span className="text-muted-foreground">{t('session.taskBoard.method', { defaultValue: 'Method' })}: </span>{p.verification.method}</p>
               )}
               {p.verification.result && (
-                <p className="text-xs text-foreground"><span className="text-muted-foreground">{t('session.taskBoard.result', { defaultValue: 'Result' })}: </span>{p.verification.result}</p>
+                <p className="text-xs"><span className="text-muted-foreground">{t('session.taskBoard.result', { defaultValue: 'Result' })}: </span><span className={verificationResultColor(p.verification.result)}>{p.verification.result}</span></p>
               )}
               {p.verification.coverage && (
                 <p className="text-xs text-foreground"><span className="text-muted-foreground">{t('session.taskBoard.coverage', { defaultValue: 'Coverage' })}: </span>{p.verification.coverage}</p>
@@ -269,18 +313,22 @@ function PhaseContainerImpl({
 
           {/* 跳转按钮(leadUuid 非空时) */}
           {hasLeadUuid ? (
-            <button
-              type="button"
-              className="inline-flex items-center gap-1 text-xs text-blue-500 hover:text-blue-700 transition-colors"
-              onClick={handleJump}
-            >
-              <ExternalLink className="w-3 h-3" />
-              {t('session.taskBoard.jumpToPhaseStart', { defaultValue: 'Jump to phase start' })}
-            </button>
+            <div className="pt-2 first:pt-0">
+              <button
+                type="button"
+                className="inline-flex items-center gap-1 text-xs text-blue-500 hover:text-blue-700 transition-colors"
+                onClick={handleJump}
+              >
+                <ExternalLink className="w-3 h-3" />
+                {t('session.taskBoard.jumpToPhaseStart', { defaultValue: 'Jump to phase start' })}
+              </button>
+            </div>
           ) : (
-            <span className="text-2xs text-muted-foreground/50" title={t('session.taskBoard.noUuidTooltip', { defaultValue: 'Offline data has no UUID, cannot navigate' })}>
-              {t('session.taskBoard.noUuid', { defaultValue: 'No UUID (offline data)' })}
-            </span>
+            <div className="pt-2 first:pt-0">
+              <span className="text-2xs text-muted-foreground/50" title={t('session.taskBoard.noUuidTooltip', { defaultValue: 'Offline data has no UUID, cannot navigate' })}>
+                {t('session.taskBoard.noUuid', { defaultValue: 'No UUID (offline data)' })}
+              </span>
+            </div>
           )}
         </div>
       )}

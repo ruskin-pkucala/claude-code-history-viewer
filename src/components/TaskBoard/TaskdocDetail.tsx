@@ -16,9 +16,37 @@ import type {
   Taskdoc,
   TaskdocTask,
   ChangedFile,
+  CommitGroup,
+  VerificationItem,
+  NoteItem,
+  SessionStats,
 } from './helpers/parseTaskdoc';
 import { PhaseContainer } from './PhaseStream';
+import { Markdown } from '@/components/common/Markdown';
 import { cn } from '@/lib/utils';
+
+/** 验证结果 category → 显示名映射 */
+const VERIFICATION_CATEGORY_LABELS: Record<string, string> = {
+  'tsc': 'TypeScript',
+  'lint': 'Lint',
+  'cargo': 'Rust',
+  'test': 'Tests',
+  'i18n': 'i18n',
+  'git commits': 'Git Commits',
+  'integration': 'Integration',
+  'other': 'Other',
+};
+
+/** 需注意 category → 显示名映射 */
+const NOTE_CATEGORY_LABELS: Record<string, string> = {
+  'assumption': 'Assumptions',
+  'tech-debt': 'Tech Debt',
+  'handoff': 'Handoff',
+  'version-control': 'Version Control',
+  'automemory': 'AutoMemory',
+  'known-breakage': 'Known Breakage',
+  'other': 'Other',
+};
 
 /** 可折叠区块容器 */
 function CollapsibleSection({
@@ -120,20 +148,70 @@ function ReportHeader({
   );
 }
 
+/** 单个 stat 卡片(数字大号 + label) */
+function StatCard({ value, label }: { value: number; label: string }) {
+  return (
+    <div className="flex flex-col items-center justify-center p-1.5 bg-muted/30 rounded">
+      <span className="text-lg font-semibold text-foreground leading-tight">{value}</span>
+      <span className="text-2xs text-muted-foreground">{label}</span>
+    </div>
+  );
+}
+
+/** sessionStats stat 卡片网格(改动 B) */
+function SessionStatsGrid({ stats }: { stats: SessionStats }) {
+  const { t } = useTranslation();
+  // agentsSpawned 非空时渲染 badge 行
+  const agents = stats.agentsSpawned;
+
+  return (
+    <div className="mb-3">
+      <div className="grid grid-cols-3 sm:grid-cols-4 gap-1.5 mb-1.5">
+        <StatCard value={stats.taskCount} label={t('session.taskBoard.statTaskCount', { defaultValue: 'Tasks' })} />
+        <StatCard value={stats.phaseCount} label={t('session.taskBoard.statPhaseCount', { defaultValue: 'Phases' })} />
+        <StatCard value={stats.criticCount} label={t('session.taskBoard.statCriticCount', { defaultValue: 'Critic' })} />
+        <StatCard value={stats.reviewerCount} label={t('session.taskBoard.statReviewerCount', { defaultValue: 'Reviewer' })} />
+        <StatCard value={stats.askUserCount} label={t('session.taskBoard.statAskUserCount', { defaultValue: 'Ask User' })} />
+        <StatCard value={stats.toolCallTotal} label={t('session.taskBoard.statToolCallTotal', { defaultValue: 'Tool Calls' })} />
+      </div>
+      {agents.length > 0 && (
+        <div className="flex items-center gap-1 flex-wrap">
+          <span className="text-2xs text-muted-foreground">{t('session.taskBoard.statAgentsSpawned', { defaultValue: 'Agents' })}:</span>
+          {agents.map((a, i) => (
+            <span key={i} className="text-2xs bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-400 rounded px-1.5 py-0.5">
+              {a.type}×{a.count}
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** 7b. Session 概述(结构化 4 子项) */
 function OverviewSection({ taskdoc }: { taskdoc: Taskdoc }) {
   const { t } = useTranslation();
-  const { overview } = taskdoc;
-  if (!overview.overallGoal && !overview.taskLandscape && !overview.restatement && !overview.constraints) return null;
+  const { overview, sessionStats } = taskdoc;
+  const hasOverview = overview.overallGoal || overview.taskLandscape || overview.restatement || overview.constraints;
+  if (!hasOverview && sessionStats.taskCount === 0) return null;
 
   return (
     <CollapsibleSection
       title={t('session.taskBoard.sessionOverview', { defaultValue: 'Session Overview' })}
       icon={<Lightbulb className="w-3.5 h-3.5 text-blue-500" />}
     >
+      {/* stat 卡片(改动 B) */}
+      {sessionStats.taskCount > 0 && <SessionStatsGrid stats={sessionStats} />}
+      {/* 概述 4 子项 */}
       <LabeledText label={t('session.taskBoard.overallGoal', { defaultValue: 'Overall Goal' })} value={overview.overallGoal} />
       <LabeledText label={t('session.taskBoard.taskLandscape', { defaultValue: 'Task Landscape' })} value={overview.taskLandscape} />
-      <LabeledText label={t('session.taskBoard.restatement', { defaultValue: 'Restatement' })} value={overview.restatement} />
+      {/* restatement 改用 Markdown 渲染(改动 F) */}
+      {overview.restatement && (
+        <div className="flex flex-col gap-0.5 mb-2">
+          <span className="text-2xs font-semibold text-muted-foreground">{t('session.taskBoard.restatement', { defaultValue: 'Restatement' })}</span>
+          <Markdown className="prose-sm max-w-none">{overview.restatement}</Markdown>
+        </div>
+      )}
       <LabeledText label={t('session.taskBoard.constraints', { defaultValue: 'Constraints / Assumptions' })} value={overview.constraints} />
     </CollapsibleSection>
   );
@@ -142,10 +220,12 @@ function OverviewSection({ taskdoc }: { taskdoc: Taskdoc }) {
 /** 7c. 单个任务块(含 phases 折叠容器) */
 function TaskBlock({
   task,
+  taskIndex,
   sessionUuid,
   onNavigateToPhase,
 }: {
   task: TaskdocTask;
+  taskIndex: number;
   sessionUuid: string;
   onNavigateToPhase: (leadUuid: string, sessionUuid: string) => Promise<void>;
 }) {
@@ -154,7 +234,7 @@ function TaskBlock({
   const handleToggle = useCallback(() => setOpen((p) => !p), []);
 
   return (
-    <div className="border border-border/50 rounded-lg mb-3">
+    <div id={`task-${taskIndex}`} className="border border-border/50 rounded-lg mb-3 scroll-mt-2">
       {/* 任务头 */}
       <button
         type="button"
@@ -215,6 +295,84 @@ function MetaObservationSection({ taskdoc }: { taskdoc: Taskdoc }) {
   );
 }
 
+/** 单个 CommitGroup 可折叠条目(改动 C) */
+function CommitGroupItem({ group, groupIndex }: { group: CommitGroup; groupIndex: number }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(groupIndex === 0);
+  const handleToggle = useCallback(() => setOpen((p) => !p), []);
+  const hasCommit = group.commit.length > 0;
+  const headerLabel = hasCommit
+    ? `${group.commit}: ${group.message}`
+    : t('session.taskBoard.ungroupedFiles', { defaultValue: 'Ungrouped' });
+
+  return (
+    <div className="border border-border/30 rounded mb-1 last:mb-0">
+      <button
+        type="button"
+        onClick={handleToggle}
+        className="w-full flex items-center gap-1.5 px-2 py-1 text-left hover:bg-muted/30 rounded transition-colors"
+        aria-expanded={open}
+      >
+        <ChevronRight className={cn('w-3 h-3 text-muted-foreground shrink-0 transition-transform', open && 'rotate-90')} />
+        {hasCommit ? (
+          <span className="text-2xs font-mono text-blue-600 dark:text-blue-400 shrink-0">{group.commit}</span>
+        ) : null}
+        <span className="text-2xs text-foreground truncate">{hasCommit ? group.message : headerLabel}</span>
+      </button>
+      {open && (
+        <ul className="px-2 pb-1.5 space-y-0.5">
+          {group.files.map((cf: ChangedFile, fi: number) => (
+            <li key={fi} className="text-xs text-foreground flex flex-col pl-4">
+              <span className="font-mono text-blue-600 dark:text-blue-400">{cf.path}</span>
+              {cf.note && <span className="text-muted-foreground text-2xs">{cf.note}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** 验证结果分组渲染(改动 D) */
+function VerificationItemsDisplay({ items }: { items: VerificationItem[] }) {
+  return (
+    <div className="mb-2 space-y-1.5">
+      {items.map((vi, i) => (
+        <div key={i}>
+          <span className="text-2xs font-semibold text-muted-foreground block mb-0.5">
+            {VERIFICATION_CATEGORY_LABELS[vi.category] ?? vi.category}
+          </span>
+          <ul className="space-y-0.5 pl-2">
+            {vi.items.map((item, j) => (
+              <li key={j} className="text-xs text-foreground leading-relaxed">{item}</li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** 需注意分组渲染(改动 E) */
+function NoteItemsDisplay({ items }: { items: NoteItem[] }) {
+  return (
+    <div className="mb-2 space-y-1.5">
+      {items.map((ni, i) => (
+        <div key={i}>
+          <span className="text-2xs font-semibold text-muted-foreground block mb-0.5">
+            {NOTE_CATEGORY_LABELS[ni.category] ?? ni.category}
+          </span>
+          <ul className="space-y-0.5 pl-2">
+            {ni.items.map((item, j) => (
+              <li key={j} className="text-xs text-foreground leading-relaxed">{item}</li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /** 7e. 落盘交付 */
 function LandingSection({ taskdoc }: { taskdoc: Taskdoc }) {
   const { t } = useTranslation();
@@ -245,23 +403,15 @@ function LandingSection({ taskdoc }: { taskdoc: Taskdoc }) {
       )}
       {/* 做了什么 */}
       {landing.doneWhat && <LabeledText label={t('session.taskBoard.doneWhat', { defaultValue: 'What was done' })} value={landing.doneWhat} />}
-      {/* 改动文件(v4.1: CommitGroup[],批次2 改折叠渲染,这里临时平铺让编译过) */}
+      {/* 改动文件(改动 C:CommitGroup 折叠渲染) */}
       {landing.changedFiles.length > 0 && (
         <div className="mb-2">
           <span className="text-2xs font-semibold text-muted-foreground block mb-1">
             {t('session.taskBoard.changedFiles', { defaultValue: 'Changed Files' })}
           </span>
-          <ul className="space-y-0.5">
-            {landing.changedFiles.flatMap((cg, gi) =>
-              cg.files.map((cf: ChangedFile, fi: number) => (
-                <li key={`${gi}-${fi}`} className="text-xs text-foreground flex flex-col">
-                  {cg.commit && <span className="text-2xs text-muted-foreground/70 font-mono">{cg.commit}: {cg.message}</span>}
-                  <span className="font-mono text-blue-600 dark:text-blue-400">{cf.path}</span>
-                  {cf.note && <span className="text-muted-foreground text-2xs">{cf.note}</span>}
-                </li>
-              )),
-            )}
-          </ul>
+          {landing.changedFiles.map((cg, gi) => (
+            <CommitGroupItem key={gi} group={cg} groupIndex={gi} />
+          ))}
         </div>
       )}
       {/* 关键决策 */}
@@ -280,10 +430,28 @@ function LandingSection({ taskdoc }: { taskdoc: Taskdoc }) {
           </ul>
         </div>
       )}
-      {/* 验证结果 */}
-      {landing.verificationResult && <LabeledText label={t('session.taskBoard.verificationResult', { defaultValue: 'Verification Result' })} value={landing.verificationResult} />}
-      {/* 需注意 */}
-      {landing.notes && <LabeledText label={t('session.taskBoard.notes', { defaultValue: 'Notes' })} value={landing.notes} />}
+      {/* 验证结果(改动 D:分组渲染,降级显示原 string) */}
+      {taskdoc.verificationItems && taskdoc.verificationItems.length > 0 ? (
+        <div className="mb-2">
+          <span className="text-2xs font-semibold text-muted-foreground block mb-1">
+            {t('session.taskBoard.verificationResult', { defaultValue: 'Verification Result' })}
+          </span>
+          <VerificationItemsDisplay items={taskdoc.verificationItems} />
+        </div>
+      ) : (
+        landing.verificationResult && <LabeledText label={t('session.taskBoard.verificationResult', { defaultValue: 'Verification Result' })} value={landing.verificationResult} />
+      )}
+      {/* 需注意(改动 E:分组渲染,降级显示原 string) */}
+      {taskdoc.noteItems && taskdoc.noteItems.length > 0 ? (
+        <div className="mb-2">
+          <span className="text-2xs font-semibold text-muted-foreground block mb-1">
+            {t('session.taskBoard.notes', { defaultValue: 'Notes' })}
+          </span>
+          <NoteItemsDisplay items={taskdoc.noteItems} />
+        </div>
+      ) : (
+        landing.notes && <LabeledText label={t('session.taskBoard.notes', { defaultValue: 'Notes' })} value={landing.notes} />
+      )}
     </CollapsibleSection>
   );
 }
@@ -316,6 +484,7 @@ export function TaskdocDetail({
             <TaskBlock
               key={`${task.title}-${i}`}
               task={task}
+              taskIndex={i}
               sessionUuid={sessionUuid}
               onNavigateToPhase={onNavigateToPhase}
             />
