@@ -163,7 +163,9 @@ export interface LandingDelivery {
 export interface SessionStats {
   taskCount: number;
   phaseCount: number;
+  /** 有 hasCritic 标记的 phase 数(非 critic spawn 次数;spawn 次数看 agentsSpawned.critic) */
   criticCount: number;
+  /** 有 hasReviewer 标记的 phase 数(非 reviewer spawn 次数) */
   reviewerCount: number;
   agentsSpawned: { type: string; count: number }[];
   askUserCount: number;
@@ -603,7 +605,11 @@ function parseChangedFilesSection(content: string): CommitGroup[] {
     }
 
     // 检测文件行: `- `path` — note` 或 `- path — note`
-    const fileMatch = line.match(/^\s*-\s*[`"]?(.+?)[`"]?\s*(?:—|->|：|:)\s*(.+)$/);
+    // reviewer Minor-1: 半角 `:` 与 Windows 盘符(C:\foo)冲突,仅当路径无反引号包裹时作 fallback。
+    // 优先匹配 —/->/：(全角冒号);无反引号时才允许半角 `:`。
+    const quotedFileMatch = line.match(/^\s*-\s*[`"](.+?)[`"]\s*(?:—|->|：|:)\s*(.+)$/);
+    const plainFileMatch = line.match(/^\s*-\s*([^\s`"]+)\s*(?:—|->|：)\s*(.+)$/);
+    const fileMatch = quotedFileMatch ?? plainFileMatch;
     if (fileMatch) {
       const file: ChangedFile = {
         path: (fileMatch[1] ?? '').trim(),
