@@ -124,9 +124,25 @@ Antigravity note: the viewer resolves the Antigravity root as `~/.gemini/antigra
 | **Global Search** | Search across all conversations from all providers instantly |
 | **Analytics Dashboard** | Dual-mode token stats (billing vs conversation), cost breakdown, and provider distribution charts |
 | **Session Board** | Multi-session visual analysis with pixel view, attribute brushing, and activity timeline |
+| **Task Board** | Project-bound five-phase execution archive — reads `taskdoc` files (LLM-authored session reports) from each project's `docs/record/`, renders the full thinking/tool-use/harness-compliance/decision process per phase. See [Task Board coverage](#task-board-coverage) below. |
+| **Daily Report** | Project-bound daily report browser — reads `YYYY-MM-DD.md` from a configured directory |
 | **Settings Manager** | Scope-aware Claude Code settings editor with MCP server management |
 | **Message Navigator** | Right-side collapsible TOC for quick conversation navigation |
 | **Real-time Monitoring** | Live session file watching for instant updates |
+
+### Task Board Coverage
+
+The Task Board reads **taskdoc** files — LLM-authored session execution reports written at landing time per the `~/.claude/templates/landing-report.md` template. Coverage of information types (see [full audit](.planning/coverage-audit.md)):
+
+| Category | What it covers | Coverage |
+|----------|----------------|----------|
+| **C. Session process** | thinking / tool-use / harness-compliance / key issues / key decisions / verification / flags per phase | ✅ Full (v4) + aggregation/classification (v4.1) |
+| **A. Harness environment** | which plugins/skills/commands/agents/hooks actually triggered this session | 🟡 Partial — agent spawn stats aggregated (v4.1); full trigger tracking planned for v5 |
+| **B. Cross-artifact refs** | links to automemory / Basic Memory / critic-feedback / HANDOFF / planning files | ❌ Not yet — planned for v5 (taskdoc as "index center" of a session) |
+
+**Design philosophy**: *no redundancy fear, only loss fear* — capture the full process (how each phase was thought through, what tools did, how harness protocols played out, what was decided and why), not just outcomes. The taskdoc schema (v4) structures this as: understanding/landing at session level + plan/execute/verify phases per task, with structured fields per phase (thinking, compliance events, verification, key issues/decisions). v4.1 adds parser-side aggregation (sessionStats) and keyword classification (verification/notes grouping) so existing taskdocs render grouped without regeneration.
+
+See [docs/manuals/task-board.md](docs/manuals/task-board.md) for the full usage manual.
 
 ### Provider Notes
 
