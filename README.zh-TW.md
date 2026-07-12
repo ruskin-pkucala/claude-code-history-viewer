@@ -220,7 +220,7 @@ pnpm tauri:build     # 正式版建置
 
 無需桌面環境，作為無頭 HTTP 伺服器執行 — 適合 VPS、遠端伺服器或 Docker。伺服器二進位檔內嵌前端 — **只需一個檔案**。
 
-> **初次部署伺服器？** 請參閱完整的[伺服器模式指南](docs/server-guide.md)，涵蓋本機測試、VPS 設定、Docker 等詳細步驟。
+> **初次部署伺服器？** 請參閱完整的[伺服器模式指南](docs/manuals/server-guide.md)，涵蓋本機測試、VPS 設定、Docker 等詳細步驟。
 
 ### 快速安裝
 

@@ -220,7 +220,7 @@ pnpm tauri:build     # 生产构建
 
 无需桌面环境，作为无头 HTTP 服务器运行 — 适合 VPS、远程服务器或 Docker。服务器二进制文件内嵌前端 — **只需一个文件**。
 
-> **初次部署服务器？** 请参阅完整的[服务器模式指南](docs/server-guide.md)，涵盖本地测试、VPS 设置、Docker 等详细步骤。
+> **初次部署服务器？** 请参阅完整的[服务器模式指南](docs/manuals/server-guide.md)，涵盖本地测试、VPS 设置、Docker 等详细步骤。
 
 ### 快速安装
 

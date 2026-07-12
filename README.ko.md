@@ -220,7 +220,7 @@ pnpm tauri:build     # 프로덕션 빌드
 
 데스크톱 환경 없이 헤드리스 HTTP 서버로 실행 — VPS, 원격 서버, Docker에 적합합니다. 서버 바이너리가 프론트엔드를 포함하고 있어 **파일 하나면 충분합니다**.
 
-> **서버 배포가 처음이신가요?** 로컬 테스트, VPS 설정, Docker 등을 단계별로 안내하는 [서버 모드 가이드](docs/server-guide.md) ([한국어](docs/server-guide.ko.md))를 참고하세요.
+> **서버 배포가 처음이신가요?** 로컬 테스트, VPS 설정, Docker 등을 단계별로 안내하는 [서버 모드 가이드](docs/manuals/server-guide.md) ([한국어](docs/manuals/server-guide.ko.md))를 참고하세요.
 
 ### 빠른 설치
 
