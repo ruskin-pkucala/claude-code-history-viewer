@@ -90,3 +90,52 @@ pub async fn read_daily_report(file_path: String) -> Result<String, String>
 
 ## 派工
 派 implementer 实现(后端新文件 + 前端组件 + 接入),tester 补安全测试,主窗口验收。
+
+---
+
+## 总览页(2026-07-13 增补)
+
+### 目标
+左栏日期树顶部加"总览"条目,右栏渲染 GitHub 风格贡献热力图(每日深浅=活跃度,hover 看当日 commit/session/token)+ 倒序每日统计表。
+
+### 关键约束(用户确认)
+1. 全局统计,不绑特定项目。
+2. 复用现有 `ActivityHeatmapComponent`(不新写热力图)。
+3. commit = 真实 git commit 数(非 message_count)。本机 `gh` 可用 + 本地 ~20 个 git 仓库,本地 `git log` 扫描覆盖最全。
+4. 热力图范围 = 全局所有有 AI 对话的日期;位置 = 左栏顶部条目。
+
+### 架构决策:解 A(CCHV 现算)经 critic 审查(verdict RECONSIDER)
+
+原方案"端到端 Hermes 同步 overview.json"(CCHV 吐单天 JSON → bash 脚本扫 git+合并写累积 overview.json → cron 调度 → CCHV 只读)被 critic 指出过度设计:为补 1 个 git_commit 字段搭 4 移动部件(Rust export-daily 改造+bash+python 合并+cron),跨 4 语言 3 目录域。
+
+critic 挖出 CCHV 已有 `get_global_stats_summary`(stats.rs:3541)算全局 daily_stats,前端 GlobalStatsView 已用它喂 ActivityHeatmapComponent——"全局每日聚合+热力图"链已存在跑着。
+
+**解 A**:CCHV 现算——调 `get_global_stats_summary`(现有)+ 新增 `scan_git_commits` Rust command,前端合并喂热力图+统计表。零 bash/零累积文件/零 cron/零 Hermes。改动从 5 批降到 3 批(Rust command+前端+i18n),砍 ~60%。
+
+### 实现
+
+**新增 `scan_git_commits(work_root, start_date, end_date)` Tauri command**(stats.rs):
+- `walkdir` 扫 work_root 下所有 `.git` 目录,prune node_modules/target/dist/.planning/.git。
+- 每仓库跑 `git log --pretty=format:%ad --date=local --date=format:%Y-%m-%d`(+可选 --since/--until),按本地日聚合。
+- 返回 `HashMap<String, i64>`(date → commit count)。
+- 时区与 `--export-daily` 同源(chrono Local),保证"AI 活跃那天"与"commit 那天"对齐。
+- work_root 从 dailyReportDir 推算祖父目录(lazy 标注,非标准布局兜底)。
+
+**前端**:
+- `DailyReportViewer` 加哨兵 `__overview__`:左栏顶部"总览"条目(默认选中)+ 右栏总览分支。
+- 总览数据:store 的 `globalSummary`(经 `loadGlobalStats`,与 GlobalStatsView 同源)+ `fetchGitCommits` 合并。
+- 复用 `ActivityHeatmapComponent`,加两个可选 props:`onDateClick?`(点格子跳当天日报)+ `gitCommits?`(tooltip 加 commits 行)。现有 GlobalStatsView/ProjectStatsView 调用者不传,零影响。
+- 新建 `DailyStatsList`:倒序每日统计表(日期/session/message/token/commit)。
+
+**i18n**:5 语言新 key(overview/overviewEmpty/overviewCommitsError/overviewTableTitle/tooltip.commits/tooltip.date)。
+
+### critic 审查关键问题处置(全记录见 `.planning/critic-feedback.md`)
+
+- C1(架构过度设计)→ 采纳,改解 A。
+- M1-M4(render 复用/TOCTOU/maxdepth 漏仓库/契约缺字段)→ 解 A 全消解。
+- **critic 挖的"session_count 全 0 隐藏 bug"**:主窗口核实时误判为"不成立"(把 project 级 `extract_session_token_stats_sync` 的累计链+测试当 global 证据,没追到函数边界)。**实际运行(DailyStatsList 显式列 session 列)证明 critic 是对的**——`get_global_stats_summary` 三个数据填充点(Claude 路径/非 Claude 路径/Antigravity 分支)+ global 聚合循环都漏了 session_count。已单独修复(commit 737127f):每路径加 seen_dates(per-session-per-day 计数)+ 聚合补 +=。教训重申:explorer 调研 ≠ 验证数据管道,关键 bug 声称必须亲自追到函数边界+实跑验证。
+
+### 验证
+- tsc/lint/i18n:validate/cargo clippy 全过。
+- scan_git_commits 逻辑 bash 模拟验证:2026-07-12 扫 `E:/SynologyDrive/26年工作` 下 .git 仓库,聚合 30 commits(CCHV 24+LabPulse 3+SiteVision 3),数据真实。
+- 手动 dev:热力图渲染/hover tooltip/统计表/点格子跳转用户确认 OK;session_count 修复后非 0。

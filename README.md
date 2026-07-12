@@ -125,7 +125,7 @@ Antigravity note: the viewer resolves the Antigravity root as `~/.gemini/antigra
 | **Analytics Dashboard** | Dual-mode token stats (billing vs conversation), cost breakdown, and provider distribution charts |
 | **Session Board** | Multi-session visual analysis with pixel view, attribute brushing, and activity timeline |
 | **Task Board** | Project-bound five-phase execution archive — reads `taskdoc` files (LLM-authored session reports) from each project's `docs/record/`, renders the full thinking/tool-use/harness-compliance/decision process per phase. See [Task Board coverage](#task-board-coverage) below. |
-| **Daily Report** | Project-bound daily report browser — reads `YYYY-MM-DD.md` from a configured directory |
+| **Daily Report** | Global overview (GitHub-style activity heatmap + daily stats table, hover for messages/sessions/tokens/git-commits per day) plus a date tree of `YYYY-MM-DD.md` reports read from a configured directory — overview data computed live by CCHV (reuses `get_global_stats_summary` + new `scan_git_commits`), report bodies produced by an external scheduler |
 | **Settings Manager** | Scope-aware Claude Code settings editor with MCP server management |
 | **Message Navigator** | Right-side collapsible TOC for quick conversation navigation |
 | **Real-time Monitoring** | Live session file watching for instant updates |
@@ -160,7 +160,7 @@ See [docs/manuals/task-board.md](docs/manuals/task-board.md) for the full usage 
 | **ClaudeWeb provider** | Render **Claude.ai web** conversations from the official data export (`conversations.json`) as their own provider, with an on-disk cache so large exports stay fast |
 | **Git commit correlation** | The Session Board correlates each session with real `git log` commits by time window (±5 min buffer), so you see what shipped alongside each conversation |
 | **Daily report export** | New headless flag `--export-daily <YYYY-MM-DD\|today\|yesterday> [--providers …] [--output <file>]` aggregates every provider's sessions for one day into a Markdown report — 24h token chart, source/provider mix, project ranking, deduped session list with cleaned titles, readable token units, and active-hour totals. Designed to feed an external scheduler (e.g. Hermes cron) that adds an LLM summary |
-| **Daily report viewer** | An in-app "Daily" view scans a configured report directory for `YYYY-MM-DD.md` files and renders them (with the LLM summary) by date — read the Hermes-generated reports without leaving the app |
+| **Daily report viewer** | An in-app "Daily" view scans a configured report directory for `YYYY-MM-DD.md` files and renders them (with the LLM summary) by date. The top "Overview" entry renders a GitHub-style activity heatmap (global daily AI activity, hover for messages/sessions/tokens/git-commits) plus a descending daily-stats table — overview data computed live via `get_global_stats_summary` + `scan_git_commits` (no scheduler dependency) |
 | **Content-time sorting** | Session and project lists now sort by the parsed content timestamp (`last_message_time`) instead of file mtime, so migrating or editing JSONL files no longer collapses every session to "just now" |
 | **Cleanup-period warning** | On startup, warns if Claude Code's `cleanupPeriodDays` is low (default 30) so you know old sessions are being auto-deleted and can raise it to preserve history |
 
