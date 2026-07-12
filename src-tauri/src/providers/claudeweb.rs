@@ -170,32 +170,34 @@ pub fn scan_projects() -> Result<Vec<ClaudeProject>, String> {
             .and_then(Value::as_str)
             .filter(|s| !s.is_empty())
             .map(String::from);
-        let summary = conv
+        let raw_summary = conv
             .get("summary")
             .and_then(Value::as_str)
             .filter(|s| !s.is_empty())
             .map(String::from);
 
-        // Display-name priority: name > summary_first_line > first_human_text > uuid prefix.
-        // `summary` is multi-paragraph markdown — use only its first line for display.
-        let display_name = name
-            .clone()
-            .or_else(|| summary.as_deref().and_then(summary_first_line))
-            .or_else(|| chat_messages.and_then(|arr| first_human_text(arr)))
-            .unwrap_or_else(|| short_id(&conv_uuid));
+        // Short title for both `project_name` and `summary` — the frontend
+        // tree title + search filter reads `summary`, not `project_name`, so
+        // the short title must live in `summary`. See `pick_short_title`.
+        let title = pick_short_title(
+            name.as_deref(),
+            raw_summary.as_deref(),
+            chat_messages,
+            &conv_uuid,
+        );
 
         sessions.push(ClaudeSession {
             session_id: conv_uuid.clone(),
             actual_session_id: conv_uuid.clone(),
             file_path: format!("{SCHEME}{conv_uuid}"),
-            project_name: display_name,
+            project_name: title.clone(),
             message_count,
             first_message_time: first_time,
             last_message_time: last_time,
             last_modified,
             has_tool_use,
             has_errors: false,
-            summary,
+            summary: Some(title),
             is_renamed: false,
             provider: Some("claudeweb".to_string()),
             storage_type: Some("json".to_string()),
@@ -566,30 +568,32 @@ fn build_session_from_conversation(conv: &Value, conv_uuid: &str) -> ClaudeSessi
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
         .map(String::from);
-    let summary = conv
+    let raw_summary = conv
         .get("summary")
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
         .map(String::from);
-    // Display-name priority: name > summary_first_line > first_human_text > uuid prefix.
-    let display_name = name
-        .clone()
-        .or_else(|| summary.as_deref().and_then(summary_first_line))
-        .or_else(|| chat_messages.and_then(|arr| first_human_text(arr)))
-        .unwrap_or_else(|| short_id(conv_uuid));
+    // Short title for both fields — frontend reads `summary` for the tree
+    // node title and search. See `pick_short_title`.
+    let title = pick_short_title(
+        name.as_deref(),
+        raw_summary.as_deref(),
+        chat_messages,
+        conv_uuid,
+    );
 
     ClaudeSession {
         session_id: conv_uuid.to_string(),
         actual_session_id: conv_uuid.to_string(),
         file_path: format!("{SCHEME}{conv_uuid}"),
-        project_name: display_name,
+        project_name: title.clone(),
         message_count,
         first_message_time: first_time,
         last_message_time: last_time,
         last_modified,
         has_tool_use,
         has_errors: false,
-        summary,
+        summary: Some(title),
         is_renamed: false,
         provider: Some("claudeweb".to_string()),
         storage_type: Some("json".to_string()),
@@ -720,6 +724,30 @@ fn truncate_display_name(text: &str) -> String {
         }
         format!("{}…", &text[..end])
     }
+}
+
+/// Pick a short, distinguishable title for a conversation.
+///
+/// Used for both `project_name` and `summary` fields — the frontend tree node
+/// title and search filter read `summary` (not `project_name`), so the short
+/// title must live in `summary`. Claude.ai's `summary` field itself is a
+/// multi-paragraph AI-generated overview whose first line is often a generic
+/// "Conversation overview" prefix shared across many sessions, so it is the
+/// weakest fallback; the first human message is a stronger signal of what the
+/// session was actually about.
+///
+/// Priority: `name` (user-set) > `first_human_text` > `summary_first_line` >
+/// `short_id(uuid)`.
+fn pick_short_title(
+    name: Option<&str>,
+    summary: Option<&str>,
+    chat_messages: Option<&Vec<Value>>,
+    conv_uuid: &str,
+) -> String {
+    name.map(String::from)
+        .or_else(|| chat_messages.and_then(|arr| first_human_text(arr)))
+        .or_else(|| summary.and_then(summary_first_line))
+        .unwrap_or_else(|| short_id(conv_uuid))
 }
 
 /// Extract the first human message's text from `chat_messages` for use as a
@@ -899,12 +927,16 @@ mod tests {
         });
         let s = build_session_from_conversation(&conv, "abc12345-aaaa");
         assert_eq!(s.project_name, "only summary");
+        // summary field mirrors project_name — frontend reads summary for the
+        // tree node title, so the short title must live there too.
+        assert_eq!(s.summary.as_deref(), Some("only summary"));
     }
 
     #[test]
     fn build_session_truncates_long_summary_to_first_line() {
         // Claude.ai's `summary` is multi-paragraph markdown, not a short title.
-        // Display name should only use the first line, stripped of markdown.
+        // Both project_name and summary should use only the first line, stripped
+        // of markdown, since the frontend tree title reads `summary`.
         let conv = json!({
             "uuid": "abc12345-aaaa",
             "summary": "Conversation overview** This was a deep, multi-session technical conversation about optimizing a Claude Code harness\n\nSecond paragraph that should not appear.",
@@ -917,8 +949,28 @@ mod tests {
             .starts_with("Conversation overview This was a deep"));
         assert!(!s.project_name.contains("Second paragraph"));
         assert!(!s.project_name.contains('*'));
-        // Full summary preserved on the summary field for tooltip/search.
-        assert!(s.summary.as_deref().unwrap().contains("Second paragraph"));
+        // summary field mirrors project_name (short title), not the full overview.
+        assert_eq!(s.summary.as_deref(), Some(s.project_name.as_str()));
+        assert!(!s.summary.as_deref().unwrap().contains("Second paragraph"));
+    }
+
+    #[test]
+    fn build_session_prefers_first_human_text_over_summary() {
+        // New priority: name > first_human_text > summary_first_line.
+        // When both a summary and a human message exist, the human message wins
+        // because Claude.ai's summary first line is often a generic
+        // "Conversation overview" prefix shared across many sessions.
+        let conv = json!({
+            "uuid": "abc12345-aaaa",
+            "summary": "Conversation overview of some topic",
+            "chat_messages": [
+                { "sender": "human", "created_at": "2026-01-01T00:00:00Z",
+                  "content": [{ "type": "text", "text": "Help me debug this Rust code" }] }
+            ]
+        });
+        let s = build_session_from_conversation(&conv, "abc12345-aaaa");
+        assert_eq!(s.project_name, "Help me debug this Rust code");
+        assert_eq!(s.summary.as_deref(), Some("Help me debug this Rust code"));
     }
 
     #[test]
@@ -935,6 +987,7 @@ mod tests {
         });
         let s = build_session_from_conversation(&conv, "abc12345-aaaa");
         assert_eq!(s.project_name, "Help me debug this Rust code");
+        assert_eq!(s.summary.as_deref(), Some("Help me debug this Rust code"));
     }
 
     #[test]

@@ -1506,8 +1506,11 @@ pub async fn get_session_subagents(session_path: String) -> Result<Vec<SubagentS
     use crate::utils::find_subagent_files;
 
     let path = PathBuf::from(&session_path);
+    // Non-absolute paths (e.g. claudeweb's `claudeweb://<uuid>` scheme URI)
+    // belong to providers that have no on-disk subagent files — return empty
+    // rather than erroring. Subagent files are a local-filesystem concept.
     if !path.is_absolute() {
-        return Err("session_path must be an absolute path".to_string());
+        return Ok(Vec::new());
     }
     let subagent_files = find_subagent_files(&path);
 
