@@ -59,16 +59,11 @@ export function useAnalyticsNavigation() {
     clearAnalyticsErrors();
   }, [setAnalyticsCurrentView, clearAnalyticsErrors]);
 
-  /** 切到任务看板视图(含 messages 加载 guard) */
+  /** 切到任务看板视图(项目绑定,不依赖 messages) */
   const switchToTasks = useCallback(async () => {
     const project = useAppStore.getState().selectedProject;
     if (!project) {
       throw new Error(t("common.hooks.noProjectSelected"));
-    }
-    // messages 加载 guard:若 messages 空但有 selectedSession,先加载
-    const { messages, selectedSession, selectSession } = useAppStore.getState();
-    if (messages.length === 0 && selectedSession) {
-      await selectSession(selectedSession);
     }
     setAnalyticsCurrentView("tasks");
     clearAnalyticsErrors();

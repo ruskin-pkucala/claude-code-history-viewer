@@ -1,274 +1,335 @@
 /**
- * TaskBoard - 任务看板主组件
+ * TaskBoard - 任务看板主组件(v4 重构)
  *
- * 双数据源:
- * 1. taskdoc(优先):异步加载 LLM 生成的 taskdoc markdown,parseTaskdoc 解析。
- * 2. 启发式管道(fallback):无 taskdoc 时走 extractTaskLabels→extractTasks→extractPhaseSegments。
+ * 从 session 绑定的卡片网格改为项目绑定的两栏半布局(taskdoc 文件驱动)。
+ * 对标 DailyReportViewer 的状态自管模式(list + read 两步异步加载)。
  *
- * 渲染:空 messages → 提示选择 session;无 taskdoc 且无阶段声明 → 空状态;
- * 顶部 session 级 harness 概览 + 卡片网格。
+ * 布局:顶部项目下拉 + 左记录列表(w-64) + 右详情(flex-1)
+ * 数据流:store.projects → 派生 taskdoc 目录 → listTaskdocs → readTaskdoc → parseTaskdoc → 渲染
+ * 跳转:phase 的 leadUuid + session UUID → 异步编排跳消息视图(C1)
  */
 
-import { useMemo, useCallback, useEffect, useState, useRef } from 'react';
+import { useEffect, useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { FileText, FolderOpen, Loader2, AlertCircle, ChevronDown } from 'lucide-react';
+import { OverlayScrollbarsComponent } from 'overlayscrollbars-react';
 import { useAppStore } from '@/store/useAppStore';
-import type { ClaudeMessage } from '@/types';
-import { extractTaskLabels } from './helpers/extractTaskLabels';
-import { extractTasks } from './helpers/extractTasks';
-import { extractPhaseSegments } from './helpers/extractPhaseSegments';
-import type { SessionTask, HarnessUsage } from './types';
-import type { Taskdoc, TaskdocPhase } from './helpers/parseTaskdoc';
-import { parseTaskdoc } from './helpers/parseTaskdoc';
-import { listTaskdocs, readTaskdoc } from '@/services/taskdocApi';
-import { TaskCard } from './TaskCard';
-import { HarnessBadges } from './HarnessBadges';
+import { listTaskdocs, readTaskdoc, type TaskdocMeta } from '@/services/taskdocApi';
+import { parseTaskdoc, type Taskdoc } from './helpers/parseTaskdoc';
+import { TaskdocDetail } from './TaskdocDetail';
+import { cn } from '@/lib/utils';
 
-/** 默认 taskdoc 目录:~/.claude-history-viewer/taskdocs/ */
-// lazy: Windows 默认路径。非 Windows 用户需在 settings 配置。
-// 升级触发:加 settings UI 输入框后改为动态检测 home 目录。
-const DEFAULT_TASKDOC_DIR =
-  'C:\\Users\\Ruskin\\.claude-history-viewer\\taskdocs';
+type LoadState = 'idle' | 'loading' | 'error';
 
-/** 从多个 task 的 harness 聚合出 session 级 harness */
-function aggregateSessionHarness(tasks: SessionTask[]): HarnessUsage {
-  const agentCallMap = new Map<string, number>();
-  const skillSet = new Set<string>();
-  let planningFiles = false;
-  let automemoryWrites = false;
-  let basicMemory = false;
-  const slashSet = new Set<string>();
-  let decisionPoints = 0;
-  let hasCommit = false;
-  let hasPlanningDoc = false;
+/**
+ * 规范化项目路径为正斜杠,拼上 docs/record/。
+ * Windows actual_path 含反斜杠,统一转正斜杠传后端,后端 canonicalize 处理。
+ */
+function deriveTaskdocDir(actualPath: string): string {
+  const normalized = actualPath.replace(/\\/g, '/');
+  return `${normalized}/docs/record/`;
+}
 
-  for (const task of tasks) {
-    const h = task.harness;
-    for (const ac of h.agentCalls) {
-      agentCallMap.set(ac.type, (agentCallMap.get(ac.type) ?? 0) + ac.count);
+/**
+ * 从文件名去掉 .taskdoc.md 后缀,显示用。
+ */
+function stripExtension(fileName: string): string {
+  return fileName.replace(/\.taskdoc\.md$/, '');
+}
+
+/**
+ * 跳转编排(C1 修复):
+ * leadUuid 依赖 messages 已加载,项目绑定后无 selectedSession/messages。
+ * 需异步编排:找到 session 所属项目 → selectProject → selectSession → navigateToMessage。
+ * 参考 GlobalSearchModal:201-204 的编排模式。
+ */
+async function navigateToPhaseStart(leadUuid: string, sessionUuid: string): Promise<void> {
+  if (!leadUuid || !sessionUuid) return;
+  const store = useAppStore.getState();
+  const { selectProject, selectSession, navigateToMessage, setAnalyticsCurrentView, projects, sessions, selectedProject } = store;
+
+  // 先在当前 sessions 里找
+  let matchedSession = sessions.find(
+    (s) => s.actual_session_id === sessionUuid || s.session_id === sessionUuid,
+  ) ?? null;
+  let matchedProject = selectedProject;
+
+  // 当前 sessions 里找不到 → 遍历 projects 加载
+  if (!matchedSession) {
+    for (const project of projects) {
+      try {
+        const provider = project.provider ?? 'claude';
+        const { api } = await import('@/services/api');
+        const projectSessions = provider !== 'claude'
+          ? await api<unknown[]>('load_provider_sessions', {
+              provider, projectPath: project.path, excludeSidechain: store.excludeSidechain,
+            })
+          : await api<unknown[]>('load_project_sessions', {
+              projectPath: project.path, excludeSidechain: store.excludeSidechain,
+            });
+        const found = (projectSessions as Array<{ actual_session_id?: string; session_id?: string }>).find(
+          (s) => s.actual_session_id === sessionUuid || s.session_id === sessionUuid,
+        );
+        if (found) {
+          matchedProject = project;
+          matchedSession = found as Parameters<typeof selectSession>[0];
+          break;
+        }
+      } catch {
+        // 单个项目加载失败,继续遍历
+      }
     }
-    for (const s of h.skills) skillSet.add(s);
-    if (h.planningFiles) planningFiles = true;
-    if (h.automemoryWrites) automemoryWrites = true;
-    if (h.basicMemory) basicMemory = true;
-    for (const sc of h.slashCommands) slashSet.add(sc);
-    decisionPoints += h.decisionPoints;
-    if (h.hasCommit) hasCommit = true;
-    if (h.hasPlanningDoc) hasPlanningDoc = true;
   }
 
-  return {
-    agentCalls: Array.from(agentCallMap.entries()).map(([type, count]) => ({ type, count })),
-    skills: Array.from(skillSet),
-    planningFiles,
-    automemoryWrites,
-    basicMemory,
-    slashCommands: Array.from(slashSet),
-    decisionPoints,
-    hasCommit,
-    hasPlanningDoc,
-  };
-}
+  if (!matchedSession || !matchedProject) return;
 
-/** session 级 harness 概览条 */
-function SessionHarnessOverview({ harness }: { harness: HarnessUsage }) {
-  const { t } = useTranslation();
-  return (
-    <div className="bg-white rounded-lg shadow-sm border border-gray-200 px-4 py-3 mb-4">
-      <h2 className="text-xs font-medium text-gray-500 mb-2">{t('session.taskBoard.sessionHarnessOverview')}</h2>
-      <HarnessBadges harness={harness} />
-    </div>
-  );
-}
-
-/** 空状态:无阶段声明 */
-function EmptyState({ onSwitchToMessages }: { onSwitchToMessages: () => void }) {
-  const { t } = useTranslation();
-  return (
-    <div className="flex flex-col items-center justify-center py-16 text-center">
-      <p className="text-gray-500 text-sm mb-4">
-        {t('session.taskBoard.noPhaseDeclaration')}
-      </p>
-      <button
-        className="px-4 py-2 text-sm bg-gray-100 text-gray-700 rounded hover:bg-gray-200 transition-colors"
-        onClick={onSwitchToMessages}
-      >
-        {t('session.taskBoard.switchToMessages')}
-      </button>
-    </div>
-  );
-}
-
-/** 空状态:未选择 session */
-function NoSessionState() {
-  const { t } = useTranslation();
-  return (
-    <div className="flex flex-col items-center justify-center py-16 text-center">
-      <p className="text-gray-400 text-sm">{t('session.taskBoard.noSession')}</p>
-    </div>
-  );
+  // 切视图 + 设 target + 加载 messages
+  setAnalyticsCurrentView('messages');
+  navigateToMessage(leadUuid);
+  if (selectedProject?.path !== matchedProject.path) {
+    await selectProject(matchedProject);
+  }
+  await selectSession(matchedSession);
 }
 
 /**
  * 任务看板主组件。
- * 跳转接线:navigateToMessage → setAnalyticsCurrentView('messages')。
- * 双数据源:taskdoc(优先) → 启发式管道(fallback)。
+ * 状态自管:taskdocs 列表 + selectedFileName + 解析后的 taskdoc。
  */
 export function TaskBoard() {
-  const messages = useAppStore((s) => s.messages);
-  const selectedSession = useAppStore((s) => s.selectedSession);
-  const taskdocDir = useAppStore(
-    (s) => s.userMetadata.settings.taskdocDir ?? DEFAULT_TASKDOC_DIR,
-  );
+  const { t } = useTranslation();
+  const projects = useAppStore((s) => s.projects);
+  const selectedProject = useAppStore((s) => s.selectedProject);
+  const selectProject = useAppStore((s) => s.selectProject);
 
-  // --- taskdoc 异步加载 ---
+  const [taskdocs, setTaskdocs] = useState<TaskdocMeta[]>([]);
+  const [selectedFileName, setSelectedFileName] = useState<string | null>(null);
+  const [listState, setListState] = useState<LoadState>('idle');
+  const [listError, setListError] = useState<string | null>(null);
   const [taskdoc, setTaskdoc] = useState<Taskdoc | null>(null);
-  const sessionIdRef = useRef<string | null>(null);
+  const [contentState, setContentState] = useState<LoadState>('idle');
+  const [contentError, setContentError] = useState<string | null>(null);
 
+  const taskdocDir = selectedProject ? deriveTaskdocDir(selectedProject.actual_path) : '';
+
+  // useEffect#1:依赖 selectedProject.actual_path,listTaskdocs 填左列表 + 默认选第一条
   useEffect(() => {
-    const sid = selectedSession?.actual_session_id ?? selectedSession?.session_id ?? null;
-    if (!sid || !taskdocDir) {
+    if (!selectedProject || !taskdocDir) {
+      setTaskdocs([]);
+      setSelectedFileName(null);
       setTaskdoc(null);
-      sessionIdRef.current = null;
+      setListState('idle');
       return;
     }
-    // 同一 session 不重复加载
-    if (sid === sessionIdRef.current) return;
-    sessionIdRef.current = sid;
 
     let cancelled = false;
+    setListState('loading');
+    setListError(null);
 
     listTaskdocs(taskdocDir)
       .then((list) => {
         if (cancelled) return;
-        // 按 session UUID 匹配 taskdoc 文件
-        const match = list.find((m) => m.session === sid);
-        if (!match) {
-          setTaskdoc(null);
-          return;
-        }
-        return readTaskdoc(match.fileName, taskdocDir);
+        setTaskdocs(list);
+        const first = list.length > 0 ? list[0] : null;
+        setSelectedFileName(first ? first.fileName : null);
+        setListState('idle');
       })
-      .then((md) => {
-        if (cancelled || !md) return;
-        const parsed = parseTaskdoc(md);
-        setTaskdoc(parsed);
-      })
-      .catch(() => {
+      .catch((err: unknown) => {
         if (cancelled) return;
-        setTaskdoc(null);
+        const message = err instanceof Error ? err.message : String(err);
+        setListError(message);
+        setListState('error');
       });
 
     return () => { cancelled = true; };
-  }, [selectedSession, taskdocDir]);
+  }, [selectedProject, taskdocDir]);
 
-  // --- 启发式管道(fallback) ---
-  const heuristicTasks = useMemo(() => {
-    const tags = extractTaskLabels(messages as ClaudeMessage[]);
-    const rawTasks = extractTasks(tags, messages as ClaudeMessage[]);
-    return rawTasks.map((t) => ({
-      ...t,
-      phases: extractPhaseSegments(tags, messages as ClaudeMessage[], t.startIdx, t.endIdx),
-    }));
-  }, [messages]);
-
-  // --- 数据源选择:taskdoc 优先,启发式 fallback ---
-  const tasks: SessionTask[] = useMemo(() => {
-    if (taskdoc && taskdoc.tasks.length > 0) {
-      // taskdoc → SessionTask 适配(后续步骤 5 做 PhaseStream UI 时完善)
-      // 当前:仅用 taskdoc 的 task 级信息填充 SessionTask 骨架
-      return taskdoc.tasks.map((td, i) => ({
-        id: `taskdoc-${i}`,
-        startIdx: td.startIdx,
-        endIdx: td.endIdx,
-        confidence: 'high' as const, // taskdoc 是 LLM 生成,置信度高
-        messageCount: td.messageCount,
-        summary: td.summary,
-        leadUuid: td.phases[0]?.flags.leadUuid ?? '',
-        harness: {
-          agentCalls: [],
-          skills: [],
-          planningFiles: false,
-          automemoryWrites: false,
-          basicMemory: false,
-          slashCommands: [],
-          decisionPoints: 0,
-          hasCommit: false,
-          hasPlanningDoc: false,
-        },
-        phases: td.phases.map((p) => ({
-          phase: p.phase,
-          startIdx: p.startIdx,
-          endIdx: p.endIdx,
-          messageCount: p.messageCount,
-          summary: p.harnessValue,
-          harness: {
-            agentCalls: p.toolCalls.map((tc) => ({ type: tc.name, count: tc.count })),
-            skills: [],
-            planningFiles: false,
-            automemoryWrites: false,
-            basicMemory: false,
-            slashCommands: [],
-            decisionPoints: 0,
-            hasCommit: false,
-            hasPlanningDoc: false,
-          },
-          leadUuid: p.flags.leadUuid,
-          inferred: p.flags.inferred,
-        })),
-      }));
+  // useEffect#2:依赖 selectedFileName + 项目,readTaskdoc + parseTaskdoc 填右详情
+  useEffect(() => {
+    if (!selectedFileName || !taskdocDir) {
+      setTaskdoc(null);
+      setContentState('idle');
+      return;
     }
-    return heuristicTasks;
-  }, [taskdoc, heuristicTasks]);
 
-  // session 级 harness 聚合
-  const sessionHarness = useMemo(() => aggregateSessionHarness(tasks), [tasks]);
+    let cancelled = false;
+    setContentState('loading');
+    setContentError(null);
 
-  // taskdoc phases 按 task 索引映射(供 PhaseStream 用)
-  const taskdocPhasesMap = useMemo(() => {
-    if (!taskdoc || taskdoc.tasks.length === 0) return new Map<number, TaskdocPhase[]>();
-    const map = new Map<number, TaskdocPhase[]>();
-    taskdoc.tasks.forEach((td, i) => {
-      map.set(i, td.phases);
-    });
-    return map;
-  }, [taskdoc]);
+    readTaskdoc(selectedFileName, taskdocDir)
+      .then((md) => {
+        if (cancelled) return;
+        const parsed = parseTaskdoc(md);
+        setTaskdoc(parsed);
+        setContentState('idle');
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        const message = err instanceof Error ? err.message : String(err);
+        setContentError(message);
+        setContentState('error');
+      });
 
-  // 跳转接线:navigateToMessage → 切到消息视图
-  const handleNavigate = useCallback((uuid: string) => {
-    useAppStore.getState().navigateToMessage(uuid);
-    useAppStore.getState().setAnalyticsCurrentView('messages');
+    return () => { cancelled = true; };
+  }, [selectedFileName, taskdocDir]);
+
+  const handleSelectFile = useCallback((fileName: string) => {
+    setSelectedFileName(fileName);
   }, []);
 
-  // 切回消息视图(空状态按钮)
-  const switchToMessages = useCallback(() => {
-    useAppStore.getState().setAnalyticsCurrentView('messages');
+  const handleNavigateToPhase = useCallback(async (leadUuid: string, sessionUuid: string) => {
+    await navigateToPhaseStart(leadUuid, sessionUuid);
   }, []);
 
-  // 空 messages → 提示选择 session
-  if (messages.length === 0) {
-    return <NoSessionState />;
-  }
-
-  // tasks 为空 → 无阶段声明空状态
-  if (tasks.length === 0) {
-    return <EmptyState onSwitchToMessages={switchToMessages} />;
-  }
+  const isEmpty = listState === 'idle' && taskdocs.length === 0;
+  const hasListError = listState === 'error';
+  const hasNoProject = !selectedProject;
 
   return (
-    <div className="h-full overflow-y-auto p-4">
-      {/* session 级 harness 概览 */}
-      <SessionHarnessOverview harness={sessionHarness} />
+    <div className="h-full flex flex-col">
+      {/* 顶部项目下拉 */}
+      <div className="shrink-0 border-b border-border/50 bg-card/30 px-3 py-2">
+        <div className="flex items-center gap-2">
+          <FolderOpen className="w-3.5 h-3.5 text-accent shrink-0" />
+          <span className="text-xs font-semibold text-foreground shrink-0">
+            {t('session.taskBoard.projectLabel', { defaultValue: 'Project' })}
+          </span>
+          <select
+            className="text-xs bg-transparent border border-border/50 rounded px-2 py-1 text-foreground max-w-[300px] truncate focus:outline-none focus:border-accent"
+            value={selectedProject?.path ?? ''}
+            onChange={(e) => {
+              const matched = projects.find((p) => p.path === e.target.value);
+              if (matched) selectProject(matched);
+            }}
+            disabled={projects.length === 0}
+            aria-label={t('session.taskBoard.projectLabel', { defaultValue: 'Project' })}
+          >
+            {projects.length === 0 && (
+              <option value="">{t('session.taskBoard.noProject', { defaultValue: 'No projects' })}</option>
+            )}
+            {projects.map((p) => (
+              <option key={p.path} value={p.path}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+          <ChevronDown className="w-3 h-3 text-muted-foreground shrink-0" />
+        </div>
+      </div>
 
-      {/* 卡片网格:2列(lg),1列(sm) */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {tasks.map((task, i) => (
-          <TaskCard
-            key={task.id}
-            task={task}
-            taskdocPhases={taskdocPhasesMap.get(i)}
-            onNavigate={handleNavigate}
-          />
-        ))}
+      {/* 两栏:左记录列表 + 右详情 */}
+      <div className="flex-1 min-h-0 flex">
+        {/* 左记录列表 */}
+        <aside
+          className="w-64 shrink-0 border-r border-border/50 bg-card/30 flex flex-col"
+          aria-label={t('session.taskBoard.listAriaLabel', { defaultValue: 'Task records' })}
+        >
+          <div className="px-3 py-3 border-b border-border/50">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+              <FileText className="w-3.5 h-3.5 text-accent" />
+              {t('session.taskBoard.listTitle', { defaultValue: 'Task Records' })}
+            </div>
+            <p className="text-2xs text-muted-foreground mt-0.5">
+              {t('session.taskBoard.listSubtitle', { count: taskdocs.length, defaultValue: '{{count}} records' })}
+            </p>
+          </div>
+          <OverlayScrollbarsComponent
+            className="flex-1"
+            options={{ scrollbars: { theme: 'os-theme-custom', autoHide: 'leave' } }}
+          >
+            {hasListError ? (
+              <div className="p-3 text-2xs text-destructive flex items-start gap-1.5">
+                <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                <span>{listError}</span>
+              </div>
+            ) : listState === 'loading' ? (
+              <div className="p-3 flex items-center gap-1.5 text-2xs text-muted-foreground">
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                {t('session.taskBoard.loading', { defaultValue: 'Loading...' })}
+              </div>
+            ) : (
+              <ul className="py-1">
+                {taskdocs.map((td) => {
+                  const isActive = td.fileName === selectedFileName;
+                  return (
+                    <li key={td.fileName}>
+                      <button
+                        type="button"
+                        onClick={() => handleSelectFile(td.fileName)}
+                        aria-current={isActive ? 'true' : undefined}
+                        className={cn(
+                          'w-full text-left px-3 py-2 text-xs font-mono transition-colors flex items-center gap-1.5',
+                          isActive
+                            ? 'bg-accent/15 text-accent border-l-2 border-accent'
+                            : 'text-muted-foreground hover:text-foreground hover:bg-muted/50 border-l-2 border-transparent',
+                        )}
+                      >
+                        <FileText className="w-3 h-3 shrink-0" />
+                        {stripExtension(td.fileName)}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </OverlayScrollbarsComponent>
+        </aside>
+
+        {/* 右详情 */}
+        <div className="flex-1 min-w-0 flex flex-col">
+          {hasNoProject ? (
+            <div className="h-full flex flex-col items-center justify-center px-6 text-center">
+              <div className="w-16 h-16 rounded-2xl bg-muted/50 flex items-center justify-center mb-4">
+                <FolderOpen className="w-8 h-8 text-muted-foreground/50" />
+              </div>
+              <p className="text-base font-medium text-foreground mb-1">
+                {t('session.taskBoard.noProjectTitle', { defaultValue: 'Select a project' })}
+              </p>
+              <p className="text-sm text-muted-foreground max-w-sm">
+                {t('session.taskBoard.noProjectDesc', { defaultValue: 'Choose a project from the dropdown above to view its task records.' })}
+              </p>
+            </div>
+          ) : isEmpty ? (
+            <div className="h-full flex flex-col items-center justify-center px-6 text-center">
+              <div className="w-16 h-16 rounded-2xl bg-muted/50 flex items-center justify-center mb-4">
+                <FileText className="w-8 h-8 text-muted-foreground/50" />
+              </div>
+              <p className="text-base font-medium text-foreground mb-1">
+                {t('session.taskBoard.emptyTitle', { defaultValue: 'No task records' })}
+              </p>
+              <p className="text-sm text-muted-foreground max-w-sm">
+                {t('session.taskBoard.emptyDesc', { defaultValue: 'No taskdoc files found in this project. Task records are generated during session landing.' })}
+              </p>
+              <p className="text-2xs text-muted-foreground/70 mt-3 font-mono break-all">
+                {taskdocDir}
+              </p>
+            </div>
+          ) : contentState === 'error' ? (
+            <div className="h-full flex flex-col items-center justify-center px-6 text-center">
+              <AlertCircle className="w-8 h-8 text-destructive mb-3" />
+              <p className="text-sm font-medium text-foreground mb-1">
+                {t('session.taskBoard.loadErrorTitle', { defaultValue: 'Failed to load' })}
+              </p>
+              <p className="text-xs text-muted-foreground">{contentError}</p>
+            </div>
+          ) : (
+            <OverlayScrollbarsComponent
+              className="flex-1"
+              options={{ scrollbars: { theme: 'os-theme-custom', autoHide: 'leave' } }}
+            >
+              <div className="p-3 md:p-6">
+                {contentState === 'loading' ? (
+                  <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    {t('session.taskBoard.loading', { defaultValue: 'Loading...' })}
+                  </div>
+                ) : taskdoc ? (
+                  <TaskdocDetail taskdoc={taskdoc} onNavigateToPhase={handleNavigateToPhase} />
+                ) : null}
+              </div>
+            </OverlayScrollbarsComponent>
+          )}
+        </div>
       </div>
     </div>
   );
