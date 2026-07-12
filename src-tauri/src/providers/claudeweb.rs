@@ -16,7 +16,7 @@
 //! `search` at O(single-session) instead of O(total-data), `scan_projects`
 //! reads the file once and pre-splits each conversation into
 //! `<base>/cache/<conv_uuid>.jsonl` (one converted `ClaudeMessage` per line).
-//! Downstream reads then hit a single small file. See `.planning/claudeweb-provider-plan.md` §4.3.
+//! Downstream reads then hit a single small file. See `docs/plans/plans/claudeweb-provider-plan.md` §4.3.
 //!
 //! ## Message identity
 //! Claude.ai pairs each human turn with the assistant turn that shares its
