@@ -594,6 +594,66 @@ generator: main
     expect(r.sessionStats.phaseCount).toBe(1);
   });
 
+  it('v4.2: 未分组标题行清空 currentGroup,未 commit 文件不归到最后 commit(critic Critical-1)', () => {
+    const md = `---
+session: ddd-1111-2222-3333-444455556666
+project: TestProject
+generated: 2026-07-12
+source: runtime-landing
+messageCount: 10
+generator: main
+---
+
+# Session 任务线
+
+## Session 概述
+- **整体目标**: 测未分组文件不归错 commit
+
+## 任务列表
+
+### Task 1: 测试
+- **边界**: msg 1 - 10 (10 条)
+- **摘要**: 测未分组
+- **phases**:
+  #### 阶段1: 执行
+  - **区间**: msg 1-10 (10 条)
+  - **flags**:
+    - inferred=F, hasCritic=F, hasReviewer=F, hasUserInterruption=F, hasCommit=T, hasPlanning=F, hasAutomemory=F, hasBasicMemory=F
+    - skillUsed=, leadUuid=abc
+
+## 落盘交付
+### 目标回扣
+原计划目标: 测未分组
+实际交付: 测完
+偏差: 无
+
+### 改动文件
+- commit 63832d3: parseTaskdoc v4 分块解析
+  - \`src/parseTaskdoc.ts\` — v4 分块解析
+- 未分组(未 commit 的文档/配置):
+  - \`~/.claude/templates/landing-report.md\` — 模板更新
+  - \`.planning/plan.md\` — 计划文档
+
+### 验证结果
+- tsc: 0 errors
+
+### 需注意
+- 假设: 用户未要求 X
+`;
+    const r = parseTaskdoc(md)!;
+    const l = r.landing!;
+    // 2 个 group:1 个 commit group + 1 个未分组(commit="")
+    expect(l.changedFiles).toHaveLength(2);
+    expect(l.changedFiles[0]!.commit).toBe('63832d3');
+    expect(l.changedFiles[0]!.files).toHaveLength(1);
+    expect(l.changedFiles[0]!.files[0]!.path).toBe('src/parseTaskdoc.ts');
+    // 第 2 个 group 是未分组(commit 空),含 2 个未 commit 文件——不归到 63832d3
+    expect(l.changedFiles[1]!.commit).toBe('');
+    expect(l.changedFiles[1]!.files).toHaveLength(2);
+    expect(l.changedFiles[1]!.files[0]!.path).toBe('~/.claude/templates/landing-report.md');
+    expect(l.changedFiles[1]!.files[1]!.path).toBe('.planning/plan.md');
+  });
+
   // --- 容错 ---
 
   it('容错:缺 frontmatter 仍解析 body', () => {

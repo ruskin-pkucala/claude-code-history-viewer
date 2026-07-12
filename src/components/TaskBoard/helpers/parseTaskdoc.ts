@@ -621,6 +621,15 @@ function parseChangedFilesSection(content: string): CommitGroup[] {
         // 降级:无 commit 行时收集到 fallbackFiles
         fallbackFiles.push(file);
       }
+      continue;
+    }
+
+    // v4.2(critic Critical-1):遇到非 commit、非文件、非空的列表行(如 `- 未分组(...)` 标题)
+    // → 清空 currentGroup,使后续文件行进 fallbackFiles(降级为独立未分组 group),
+    // 避免未 commit 文件被错误归到最后一个 commit。
+    const otherListItem = line.match(/^\s*-\s*(.+)$/);
+    if (otherListItem && (otherListItem[1] ?? '').trim()) {
+      currentGroup = null;
     }
   }
 

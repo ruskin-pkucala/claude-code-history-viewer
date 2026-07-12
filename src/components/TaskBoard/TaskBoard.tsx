@@ -17,6 +17,7 @@ import { useAppStore } from '@/store/useAppStore';
 import { listTaskdocs, readTaskdoc, type TaskdocMeta } from '@/services/taskdocApi';
 import { parseTaskdoc, type Taskdoc, type TaskdocTask, type Phase } from './helpers/parseTaskdoc';
 import { TaskdocDetail } from './TaskdocDetail';
+import { formatRelative } from '@/utils/time';
 import { cn } from '@/lib/utils';
 
 type LoadState = 'idle' | 'loading' | 'error';
@@ -29,6 +30,29 @@ type LoadState = 'idle' | 'loading' | 'error';
 function deriveTaskdocDir(actualPath: string): string {
   const normalized = actualPath.replace(/\\/g, '/').replace(/\/+$/, '');
   return `${normalized}/docs/record/`;
+}
+
+/**
+ * 按 generatedAt 倒序排(最新在上)。generatedAt 为空(旧格式/遗漏)降级到 fileName
+ * 字典序兜底,排到尾部。critic Major-1:`new Date('')` 是 Invalid Date,这里先判空。
+ * lazy: 日级精度排序,同日按 fileName 二级排序保持稳定。
+ */
+function sortByRecency(docs: TaskdocMeta[]): TaskdocMeta[] {
+  return [...docs].sort((a, b) => {
+    const ta = a.generatedAt ? new Date(a.generatedAt).getTime() : NaN;
+    const tb = b.generatedAt ? new Date(b.generatedAt).getTime() : NaN;
+    // 两者都有效 → 时间倒序(大在前)
+    if (!Number.isNaN(ta) && !Number.isNaN(tb)) {
+      if (ta !== tb) return tb - ta;
+      return a.fileName.localeCompare(b.fileName);
+    }
+    // a 有效 b 无效 → a 在前
+    if (!Number.isNaN(ta)) return -1;
+    // b 有效 a 无效 → b 在前
+    if (!Number.isNaN(tb)) return 1;
+    // 两者都无效 → fileName 兜底
+    return a.fileName.localeCompare(b.fileName);
+  });
 }
 
 /**
@@ -177,8 +201,9 @@ export function TaskBoard() {
     listTaskdocs(taskdocDir)
       .then((list) => {
         if (cancelled) return;
-        setTaskdocs(list);
-        const first = list.length > 0 ? list[0] : null;
+        const sorted = sortByRecency(list);
+        setTaskdocs(sorted);
+        const first = sorted.length > 0 ? sorted[0] : null;
         setSelectedFileName(first ? first.fileName : null);
         setListState('idle');
       })
@@ -340,7 +365,15 @@ export function TaskBoard() {
                       >
                         <span className="flex items-center gap-1.5">
                           <FileText className="w-3 h-3 shrink-0" />
-                          <span className="font-mono text-xs">{stripExtension(td.fileName)}</span>
+                          <span className="font-mono text-xs flex-1 truncate">{stripExtension(td.fileName)}</span>
+                          {td.generatedAt && (
+                            <span
+                              className="text-2xs text-muted-foreground/70 shrink-0"
+                              title={td.generatedAt}
+                            >
+                              {formatRelative(td.generatedAt)}
+                            </span>
+                          )}
                         </span>
                         {subtitle && (
                           <span className="text-2xs text-muted-foreground pl-6 truncate" title={taskdoc?.overview.overallGoal ?? ''}>

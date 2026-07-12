@@ -169,10 +169,12 @@ function PhaseContainerImpl({
           {p.phase}
         </span>
 
-        {/* 消息数 */}
-        <span className="text-2xs text-muted-foreground">
-          {t('session.taskBoard.phaseMsgCount', { count: p.messageCount, defaultValue: '{{count}} msgs' })}
-        </span>
+        {/* 消息数(v4.2:messageCount=0 时不显示,避免误导。runtime-landing 区间写自然语言时解析为 0) */}
+        {p.messageCount > 0 && (
+          <span className="text-2xs text-muted-foreground">
+            {t('session.taskBoard.phaseMsgCount', { count: p.messageCount, defaultValue: '{{count}} msgs' })}
+          </span>
+        )}
 
         {/* 工具调用 badge(紧凑) */}
         <div className="flex items-center gap-1 flex-wrap">

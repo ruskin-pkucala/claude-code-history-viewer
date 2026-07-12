@@ -22,6 +22,9 @@ export interface TaskdocMeta {
   fileName: string;
   /** File size in bytes. */
   sizeBytes: number;
+  /** Frontmatter `generated:` date (e.g. `2026-07-12`). Empty if absent —
+   *  frontend falls back to fileName sort and shows no relative time. */
+  generatedAt: string;
 }
 
 /**

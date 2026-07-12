@@ -121,14 +121,29 @@ taskdoc v4.1 展示层打磨:解析器侧聚合(sessionStats)/关键词归类(ve
 
 ### 改动文件
 - commit 3e88167: parseTaskdoc v4.1(CommitGroup+sessionStats+verificationItems/noteItems)+ 39 测试
+  - `src/components/TaskBoard/helpers/parseTaskdoc.ts` — CommitGroup 类型+parseChangedFilesSection 降级+computeSessionStats/classifyVerificationItems/classifyNoteItems
+  - `src/components/TaskBoard/helpers/parseTaskdoc.test.ts` — 39 测试(CommitGroup 新格式+降级+聚合断言)
+  - `src/components/TaskBoard/TaskdocDetail.tsx` — Taskdoc 接口字段适配(verificationItems/noteItems 可选)
 - commit b1fc32f: TaskdocDetail+PhaseStream v4.1 渲染(8 项)
+  - `src/components/TaskBoard/TaskdocDetail.tsx` — stat 卡片/CommitGroup 折叠/验证需注意分组/Markdown/语义色/字段分隔线/TaskBlock 锚点
+  - `src/components/TaskBoard/PhaseStream.tsx` — thinking/harnessValue Markdown 渲染+divide-y 分隔线+outcome/verificationResult 语义色
 - commit 5c16363: 左列表子任务树 + 顶栏常驻
+  - `src/components/TaskBoard/TaskBoard.tsx` — 懒加载子任务树+handleSubTaskClick 滚动定位+extractFirstSentence/getTaskPhases
+  - `src/hooks/analytics/useAnalyticsNavigation.ts` — switchToTasks 去 throw(无项目也能进看板)
+  - `src/layouts/Header/Header.tsx` — 任务按钮去 disabled(常驻顶栏)
 - commit 7d0eb96: README 三层覆盖度 + 两个使用手册
+  - `README.md` — Task Board feature 行 + 三层覆盖度表
+  - `docs/manuals/task-board.md` — 任务看板使用手册(设计思路/核心做法/功能匹配表/使用指导)
+  - `docs/manuals/daily-report.md` — 日报面板使用手册
 - commit 20a5b93: i18n 8key×5 语言
+  - `src/i18n/locales/{en,ko,ja,zh-CN,zh-TW}/session.json` — 8 个 taskBoard v4.1 stat key × 5 语言
+  - `src/i18n/types.generated.ts` — 自动重生成
 - commit caed3c4: reviewer Minor 1/2 修复(正则+注释)
-- `~/.claude/templates/landing-report.md` — commit 分组 + 验证/需注意分组指引
-- `.planning/coverage-audit.md` — 三层覆盖度审计
-- `.planning/taskdoc-v4.1-display-plan.md` — v4.1 计划文档
+  - `src/components/TaskBoard/helpers/parseTaskdoc.ts` — 文件路径正则半角冒号 fallback(Minor-1)+ criticCount/reviewerCount 注释(Minor-2)
+- 未分组(未 commit 的文档/配置):
+  - `~/.claude/templates/landing-report.md` — commit 分组 + 验证/需注意分组指引
+  - `.planning/coverage-audit.md` — 三层覆盖度审计
+  - `.planning/taskdoc-v4.1-display-plan.md` — v4.1 计划文档
 
 ### 关键决策
 1. 三个 schema 变更翻转为解析器侧聚合/归类——critic 指出 LLM 手写会与 v5 冲突+依赖生成质量,翻转后数据单源零冲突

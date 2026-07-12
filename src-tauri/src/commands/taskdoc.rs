@@ -32,10 +32,17 @@ static SESSION_LINE_RE: Lazy<Regex> =
 static PROJECT_LINE_RE: Lazy<Regex> =
     Lazy::new(|| Regex::new(r"(?m)^project:\s*(\S+)\s*$").expect("valid regex"));
 
+/// Matches the `generated:` line inside YAML frontmatter. Captures the date string
+/// (e.g. `2026-07-12`). Used for client-side relative-time display + sort by recency.
+static GENERATED_LINE_RE: Lazy<Regex> =
+    Lazy::new(|| Regex::new(r"(?m)^generated:\s*(\S+)\s*$").expect("valid regex"));
+
 /// Metadata describing a single taskdoc file, returned to the frontend.
 ///
 /// `session` is parsed from frontmatter (the authoritative identity), so it
 /// survives file renames. `file_name` is the original name for `read_taskdoc`.
+/// `generated_at` is the frontmatter `generated:` date for relative-time display
+/// and recency sorting; empty string if absent (frontend falls back to file_name sort).
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TaskdocMeta {
@@ -48,6 +55,9 @@ pub struct TaskdocMeta {
     pub file_name: String,
     /// File size in bytes, for cheap client-side sorting/display.
     pub size_bytes: u64,
+    /// Frontmatter `generated:` date string (e.g. `2026-07-12`). Empty if absent;
+    /// frontend sorts empty to the tail and shows no relative time.
+    pub generated_at: String,
 }
 
 /// Strip the Windows `\\?\` verbatim prefix so `starts_with` comparisons are
@@ -60,13 +70,13 @@ fn strip_windows_prefix(p: &Path) -> PathBuf {
         .unwrap_or_else(|| p.to_path_buf())
 }
 
-/// Parse `session:` and `project:` from the frontmatter of a taskdoc file.
+/// Parse `session:`, `project:`, and `generated:` from the frontmatter of a taskdoc file.
 ///
-/// Returns `(session, project)`, either possibly empty if the line is absent.
+/// Returns `(session, project, generated)`, any possibly empty if the line is absent.
 /// Reads only the first ~2KB to stay cheap on large files.
-fn parse_frontmatter_id(path: &Path) -> (String, String) {
+fn parse_frontmatter_id(path: &Path) -> (String, String, String) {
     let Ok(bytes) = fs::read(path) else {
-        return (String::new(), String::new());
+        return (String::new(), String::new(), String::new());
     };
     // Frontmatter is at the top; reading the whole file is fine for taskdocs
     // (4-21KB typical), but bound the search to the first 2KB defensively.
@@ -81,7 +91,11 @@ fn parse_frontmatter_id(path: &Path) -> (String, String) {
         .captures(&text)
         .and_then(|c| c.get(1).map(|m| m.as_str().to_string()))
         .unwrap_or_default();
-    (session, project)
+    let generated = GENERATED_LINE_RE
+        .captures(&text)
+        .and_then(|c| c.get(1).map(|m| m.as_str().to_string()))
+        .unwrap_or_default();
+    (session, project, generated)
 }
 
 /// List all taskdoc files directly inside `dir`, returning parsed frontmatter
@@ -110,13 +124,14 @@ pub async fn list_taskdocs(dir: String) -> Result<Vec<TaskdocMeta>, String> {
                 return None;
             }
             let path = entry.path();
-            let (session, project) = parse_frontmatter_id(&path);
+            let (session, project, generated_at) = parse_frontmatter_id(&path);
             let size_bytes = entry.metadata().ok()?.len();
             Some(TaskdocMeta {
                 session,
                 project,
                 file_name,
                 size_bytes,
+                generated_at,
             })
         })
         .collect();
@@ -198,14 +213,15 @@ generator: main
     }
 
     #[test]
-    fn parse_frontmatter_extracts_session_and_project() {
+    fn parse_frontmatter_extracts_session_project_generated() {
         let dir = tempdir().expect("tempdir");
         let file = dir.path().join("cchv_5ed9044c.taskdoc.md");
         fs::write(&file, SAMPLE_FRONTMATTER).expect("write");
 
-        let (session, project) = parse_frontmatter_id(&file);
+        let (session, project, generated) = parse_frontmatter_id(&file);
         assert_eq!(session, "5ed9044c-3908-4ff6-886e-41baf92d2a56");
         assert_eq!(project, "claude-code-history-viewer");
+        assert_eq!(generated, "2026-07-11");
     }
 
     #[test]
@@ -214,9 +230,10 @@ generator: main
         let file = dir.path().join("cchv_5ed9044c.taskdoc.md");
         fs::write(&file, "# No frontmatter\nbody").expect("write");
 
-        let (session, project) = parse_frontmatter_id(&file);
+        let (session, project, generated) = parse_frontmatter_id(&file);
         assert!(session.is_empty());
         assert!(project.is_empty());
+        assert!(generated.is_empty());
     }
 
     #[tokio::test]

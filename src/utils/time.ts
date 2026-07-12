@@ -123,3 +123,34 @@ export const formatDuration = (minutes: number): string => {
 
   return parts.join(" ");
 };
+
+/**
+ * Format a date string as a locale-aware relative time (e.g. "3 days ago",
+ * "5 hours ago", "just now"). Used by the Task Board list to show how long
+ * ago each taskdoc was generated.
+ *
+ * Input may be a bare date (`YYYY-MM-DD`) or a full ISO timestamp. Returns
+ * empty string for unparseable/empty input so callers can conditionally render.
+ *
+ * lazy: 日级精度(不显示分钟级),taskdoc 是日期级生成,日级足够;
+ * 升级触发:需要分钟级精度时改用 hours/minutes 分支。
+ */
+export const formatRelative = (dateInput: string): string => {
+  if (!dateInput) return "";
+  const date = new Date(dateInput);
+  if (Number.isNaN(date.getTime())) return "";
+
+  const now = new Date();
+  const diffMs = date.getTime() - now.getTime();
+  const diffDays = Math.round(diffMs / (1000 * 60 * 60 * 24));
+
+  // 同一天 → "刚刚"/"just now"(复用已有 common.time.justNow,5 语言齐全)
+  if (diffDays === 0) {
+    return i18n.t("common.time.justNow");
+  }
+
+  const currentLanguage = i18n.language || "en";
+  const locale = getLocale(currentLanguage);
+  const rtf = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
+  return rtf.format(diffDays, "day");
+};

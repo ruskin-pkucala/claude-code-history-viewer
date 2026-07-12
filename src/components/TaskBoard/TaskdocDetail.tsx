@@ -244,9 +244,12 @@ function TaskBlock({
       >
         <ChevronRight className={cn('w-3.5 h-3.5 text-muted-foreground transition-transform', open && 'rotate-90')} />
         <h3 className="text-sm font-medium text-foreground flex-1">{task.title}</h3>
-        <span className="text-2xs text-muted-foreground shrink-0">
-          {t('session.taskBoard.taskBoundary', { start: task.startIdx, end: task.endIdx, defaultValue: 'msg {{start}}-{{end}}' })}
-        </span>
+        {/* v4.2:startIdx=0 且 endIdx=0 时不显示区间(runtime-landing 区间写自然语言时解析为 0) */}
+        {task.startIdx === 0 && task.endIdx === 0 ? null : (
+          <span className="text-2xs text-muted-foreground shrink-0">
+            {t('session.taskBoard.taskBoundary', { start: task.startIdx, end: task.endIdx, defaultValue: 'msg {{start}}-{{end}}' })}
+          </span>
+        )}
         {task.messageCount > 0 && (
           <span className="text-2xs text-muted-foreground shrink-0">
             {t('session.taskBoard.messageCount', { count: task.messageCount, defaultValue: '{{count}} msgs' })}
@@ -333,42 +336,130 @@ function CommitGroupItem({ group, groupIndex }: { group: CommitGroup; groupIndex
   );
 }
 
-/** 验证结果分组渲染(改动 D) */
-function VerificationItemsDisplay({ items }: { items: VerificationItem[] }) {
+/**
+ * 扫描 items 文本判断验证状态色(critic Major-2:不从文本正则挖数字,用关键词)。
+ * 有 fail/error(非 0)/失败 → 红;全绿(0 error/passed/通过/APPROVE) → 绿;中性 → 默认。
+ * lazy: 关键词匹配天花板同 outcomeColor;升级触发:归类不准时扩关键词表。
+ */
+function verificationStatusColor(items: string[]): string {
+  const text = items.join(' ').toLowerCase();
+  // 红:有失败/错误(排除 "0 error" 这种全绿表达)
+  const hasFail = /\b(fail|failed|failure)\b/.test(text)
+    || /错误/.test(text)
+    || /失败/.test(text)
+    || (/error/.test(text) && !/0 error/.test(text) && !/0 errors/.test(text));
+  if (hasFail) return 'text-red-600 dark:text-red-400';
+  // 绿:全通过
+  const hasPass = /0 error/.test(text) || /passed/.test(text) || /通过/.test(text)
+    || /approve/.test(text) || /success/.test(text) || /全绿/.test(text);
+  if (hasPass) return 'text-emerald-600 dark:text-emerald-400';
+  return 'text-muted-foreground';
+}
+
+/**
+ * 扫描 items 文本判断需注意状态色。
+ * 有 tech-debt(技术债)/断裂/未生效 → 橙;handoff/交接 → 蓝;其他 → 默认。
+ */
+function noteStatusColor(category: string, items: string[]): string {
+  if (category === 'tech-debt' || category === 'known-breakage') return 'text-amber-600 dark:text-amber-400';
+  if (category === 'handoff') return 'text-blue-600 dark:text-blue-400';
+  if (category === 'assumption') return 'text-muted-foreground';
+  void items;
+  return 'text-muted-foreground';
+}
+
+/**
+ * 紧凑折叠条目(复用 CommitGroupItem 折叠模式,critic Minor-2)。
+ * 标题 + 可选右侧摘要 + 展开内容。
+ */
+function CompactCollapsible({
+  title,
+  badge,
+  defaultOpen = false,
+  children,
+}: {
+  title: string;
+  badge?: ReactNode;
+  defaultOpen?: boolean;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+  const handleToggle = useCallback(() => setOpen((p) => !p), []);
   return (
-    <div className="mb-2 space-y-1.5">
-      {items.map((vi, i) => (
-        <div key={i}>
-          <span className="text-2xs font-semibold text-muted-foreground block mb-0.5">
-            {VERIFICATION_CATEGORY_LABELS[vi.category] ?? vi.category}
-          </span>
-          <ul className="space-y-0.5 pl-2">
-            {vi.items.map((item, j) => (
-              <li key={j} className="text-xs text-foreground leading-relaxed">{item}</li>
-            ))}
-          </ul>
-        </div>
-      ))}
+    <div className="border border-border/30 rounded mb-1 last:mb-0">
+      <button
+        type="button"
+        onClick={handleToggle}
+        className="w-full flex items-center gap-1.5 px-2 py-1 text-left hover:bg-muted/30 rounded transition-colors"
+        aria-expanded={open}
+      >
+        <ChevronRight className={cn('w-3 h-3 text-muted-foreground shrink-0 transition-transform', open && 'rotate-90')} />
+        <span className="text-2xs font-semibold text-foreground truncate flex-1">{title}</span>
+        {badge}
+      </button>
+      {open && <div className="px-2 pb-1.5">{children}</div>}
     </div>
   );
 }
 
-/** 需注意分组渲染(改动 E) */
+/** 验证结果分组渲染(改动 D + v4.2 折叠容器) */
+function VerificationItemsDisplay({ items }: { items: VerificationItem[] }) {
+  return (
+    <div className="space-y-1">
+      {items.map((vi, i) => {
+        const label = VERIFICATION_CATEGORY_LABELS[vi.category] ?? vi.category;
+        const color = verificationStatusColor(vi.items);
+        const hasFail = color.includes('red');
+        const statusText = hasFail ? '✗' : (color.includes('emerald') ? '✓' : '');
+        return (
+          <CompactCollapsible
+            key={i}
+            title={label}
+            defaultOpen={hasFail}
+            badge={
+              <span className="flex items-center gap-1 shrink-0">
+                <span className={cn('text-2xs', color)}>{statusText}</span>
+                <span className="text-2xs text-muted-foreground">{vi.items.length}</span>
+              </span>
+            }
+          >
+            <ul className="space-y-0.5 pl-1">
+              {vi.items.map((item, j) => (
+                <li key={j} className={cn('text-xs leading-relaxed', color)}>{item}</li>
+              ))}
+            </ul>
+          </CompactCollapsible>
+        );
+      })}
+    </div>
+  );
+}
+
+/** 需注意分组渲染(改动 E + v4.2 折叠容器) */
 function NoteItemsDisplay({ items }: { items: NoteItem[] }) {
   return (
-    <div className="mb-2 space-y-1.5">
-      {items.map((ni, i) => (
-        <div key={i}>
-          <span className="text-2xs font-semibold text-muted-foreground block mb-0.5">
-            {NOTE_CATEGORY_LABELS[ni.category] ?? ni.category}
-          </span>
-          <ul className="space-y-0.5 pl-2">
-            {ni.items.map((item, j) => (
-              <li key={j} className="text-xs text-foreground leading-relaxed">{item}</li>
-            ))}
-          </ul>
-        </div>
-      ))}
+    <div className="space-y-1">
+      {items.map((ni, i) => {
+        const label = NOTE_CATEGORY_LABELS[ni.category] ?? ni.category;
+        const color = noteStatusColor(ni.category, ni.items);
+        const shouldExpand = ni.category === 'tech-debt' || ni.category === 'known-breakage' || ni.category === 'handoff';
+        return (
+          <CompactCollapsible
+            key={i}
+            title={label}
+            defaultOpen={shouldExpand}
+            badge={
+              <span className={cn('text-2xs shrink-0', color)}>{ni.items.length}</span>
+            }
+          >
+            <ul className="space-y-0.5 pl-1">
+              {ni.items.map((item, j) => (
+                <li key={j} className="text-xs text-foreground leading-relaxed">{item}</li>
+              ))}
+            </ul>
+          </CompactCollapsible>
+        );
+      })}
     </div>
   );
 }
