@@ -299,4 +299,20 @@ generator: main
         .expect("ok");
         assert!(content.contains("Session 任务线"));
     }
+
+    /// C1 回归测试:`TaskBoard` 传的完整路径(正斜杠拼接,非纯文件名)能被 canonicalize 正确解析。
+    /// 修复前 `TaskBoard` 传纯文件名,canonicalize 相对 CWD 解析失败。此测试锁定修复。
+    #[tokio::test]
+    async fn read_taskdoc_accepts_forward_slash_full_path() {
+        let dir = tempdir().expect("tempdir");
+        let file = dir.path().join("sitevision_6a6d001a.taskdoc.md");
+        fs::write(&file, SAMPLE_FRONTMATTER).expect("write");
+        // 模拟 TaskBoard.tsx 构造的路径:dir(正斜杠) + '/' + fileName
+        let dir_str = dir.path().to_string_lossy().replace('\\', "/");
+        let full_path = format!("{}/{}", dir_str, "sitevision_6a6d001a.taskdoc.md");
+        let content = read_taskdoc(full_path, dir_str)
+            .await
+            .expect("正斜杠完整路径必须能被 canonicalize 解析");
+        assert!(content.contains("Session 任务线"));
+    }
 }
