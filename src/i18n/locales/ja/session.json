@@ -294,5 +294,8 @@
   "session.taskBoard.statAskUserCount": "AskUser",
   "session.taskBoard.statToolCallTotal": "ツール呼び出し",
   "session.taskBoard.statAgentsSpawned": "Agent 呼び出し",
-  "session.taskBoard.ungroupedFiles": "未分類"
+  "session.taskBoard.ungroupedFiles": "未分類",
+  "session.taskBoard.allPassed": "全て通過",
+  "session.taskBoard.hasErrors": "エラーあり",
+  "session.taskBoard.neutral": "情報"
 }

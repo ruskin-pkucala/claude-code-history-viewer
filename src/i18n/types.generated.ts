@@ -5,8 +5,8 @@
  * 직접 수정하지 마세요.
  *
  * 생성 명령: pnpm run generate:i18n-types
- * 생성 시간: 2026-07-12T05:29:11.966Z
- * 총 키 개수: 1904
+ * 생성 시간: 2026-07-12T15:01:22.392Z
+ * 총 키 개수: 1907
  * Namespace 수: 11
  */
 
@@ -413,7 +413,7 @@ export type AnalyticsKeys =
   | 'analytics.weeklyActivity';
 
 /**
- * session namespace의 번역 키 (296개)
+ * session namespace의 번역 키 (299개)
  * 파일: locales/{lang}/session.json
  */
 export type SessionKeys =
@@ -640,6 +640,7 @@ export type SessionKeys =
   | 'session.summaryNotFound'
   | 'session.syncError'
   | 'session.taskBoard.actual'
+  | 'session.taskBoard.allPassed'
   | 'session.taskBoard.alternatives'
   | 'session.taskBoard.changedFiles'
   | 'session.taskBoard.compactBreaks'
@@ -661,6 +662,7 @@ export type SessionKeys =
   | 'session.taskBoard.flagReviewer'
   | 'session.taskBoard.goalRecap'
   | 'session.taskBoard.harnessValueLabel'
+  | 'session.taskBoard.hasErrors'
   | 'session.taskBoard.impact'
   | 'session.taskBoard.jumpToPhaseStart'
   | 'session.taskBoard.jumpToSession'
@@ -676,6 +678,7 @@ export type SessionKeys =
   | 'session.taskBoard.metaObservation'
   | 'session.taskBoard.method'
   | 'session.taskBoard.navLabel'
+  | 'session.taskBoard.neutral'
   | 'session.taskBoard.noPhaseSuggestion'
   | 'session.taskBoard.noProject'
   | 'session.taskBoard.noProjectDesc'
@@ -3084,6 +3087,7 @@ export type TranslationKey =
   | 'session.summaryNotFound'
   | 'session.syncError'
   | 'session.taskBoard.actual'
+  | 'session.taskBoard.allPassed'
   | 'session.taskBoard.alternatives'
   | 'session.taskBoard.changedFiles'
   | 'session.taskBoard.compactBreaks'
@@ -3105,6 +3109,7 @@ export type TranslationKey =
   | 'session.taskBoard.flagReviewer'
   | 'session.taskBoard.goalRecap'
   | 'session.taskBoard.harnessValueLabel'
+  | 'session.taskBoard.hasErrors'
   | 'session.taskBoard.impact'
   | 'session.taskBoard.jumpToPhaseStart'
   | 'session.taskBoard.jumpToSession'
@@ -3120,6 +3125,7 @@ export type TranslationKey =
   | 'session.taskBoard.metaObservation'
   | 'session.taskBoard.method'
   | 'session.taskBoard.navLabel'
+  | 'session.taskBoard.neutral'
   | 'session.taskBoard.noPhaseSuggestion'
   | 'session.taskBoard.noProject'
   | 'session.taskBoard.noProjectDesc'

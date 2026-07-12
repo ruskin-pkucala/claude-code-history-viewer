@@ -294,5 +294,8 @@
   "session.taskBoard.statAskUserCount": "提問次數",
   "session.taskBoard.statToolCallTotal": "工具呼叫",
   "session.taskBoard.statAgentsSpawned": "Agent 調度",
-  "session.taskBoard.ungroupedFiles": "未分組"
+  "session.taskBoard.ungroupedFiles": "未分組",
+  "session.taskBoard.allPassed": "全通過",
+  "session.taskBoard.hasErrors": "有錯誤",
+  "session.taskBoard.neutral": "資訊"
 }

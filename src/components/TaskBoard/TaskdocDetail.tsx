@@ -337,23 +337,25 @@ function CommitGroupItem({ group, groupIndex }: { group: CommitGroup; groupIndex
 }
 
 /**
- * 扫描 items 文本判断验证状态色(critic Major-2:不从文本正则挖数字,用关键词)。
- * 有 fail/error(非 0)/失败 → 红;全绿(0 error/passed/通过/APPROVE) → 绿;中性 → 默认。
+ * 验证状态判定(critic Major-2:不从文本正则挖精确数字,只判状态)。
+ * 有 fail/error(非 0)/失败 → fail;全绿(0 error/passed/通过/APPROVE) → pass;中性 → neutral。
  * lazy: 关键词匹配天花板同 outcomeColor;升级触发:归类不准时扩关键词表。
  */
-function verificationStatusColor(items: string[]): string {
+type VerifyStatus = 'pass' | 'fail' | 'neutral';
+
+function verificationStatus(items: string[]): { status: VerifyStatus; color: string } {
   const text = items.join(' ').toLowerCase();
   // 红:有失败/错误(排除 "0 error" 这种全绿表达)
   const hasFail = /\b(fail|failed|failure)\b/.test(text)
     || /错误/.test(text)
     || /失败/.test(text)
     || (/error/.test(text) && !/0 error/.test(text) && !/0 errors/.test(text));
-  if (hasFail) return 'text-red-600 dark:text-red-400';
+  if (hasFail) return { status: 'fail', color: 'text-red-600 dark:text-red-400' };
   // 绿:全通过
   const hasPass = /0 error/.test(text) || /passed/.test(text) || /通过/.test(text)
     || /approve/.test(text) || /success/.test(text) || /全绿/.test(text);
-  if (hasPass) return 'text-emerald-600 dark:text-emerald-400';
-  return 'text-muted-foreground';
+  if (hasPass) return { status: 'pass', color: 'text-emerald-600 dark:text-emerald-400' };
+  return { status: 'neutral', color: 'text-muted-foreground' };
 }
 
 /**
@@ -402,15 +404,20 @@ function CompactCollapsible({
   );
 }
 
-/** 验证结果分组渲染(改动 D + v4.2 折叠容器) */
+/** 验证结果分组渲染(改动 D + v4.2 折叠容器 + v4.2.1 状态文字标签) */
 function VerificationItemsDisplay({ items }: { items: VerificationItem[] }) {
+  const { t } = useTranslation();
+  const statusLabelMap: Record<VerifyStatus, string> = {
+    pass: t('session.taskBoard.allPassed', { defaultValue: 'all passed' }),
+    fail: t('session.taskBoard.hasErrors', { defaultValue: 'has errors' }),
+    neutral: t('session.taskBoard.neutral', { defaultValue: 'info' }),
+  };
   return (
     <div className="space-y-1">
       {items.map((vi, i) => {
         const label = VERIFICATION_CATEGORY_LABELS[vi.category] ?? vi.category;
-        const color = verificationStatusColor(vi.items);
-        const hasFail = color.includes('red');
-        const statusText = hasFail ? '✗' : (color.includes('emerald') ? '✓' : '');
+        const { status, color } = verificationStatus(vi.items);
+        const hasFail = status === 'fail';
         return (
           <CompactCollapsible
             key={i}
@@ -418,8 +425,8 @@ function VerificationItemsDisplay({ items }: { items: VerificationItem[] }) {
             defaultOpen={hasFail}
             badge={
               <span className="flex items-center gap-1 shrink-0">
-                <span className={cn('text-2xs', color)}>{statusText}</span>
-                <span className="text-2xs text-muted-foreground">{vi.items.length}</span>
+                <span className={cn('text-2xs font-medium', color)}>{statusLabelMap[status]}</span>
+                <span className="text-2xs text-muted-foreground">·{vi.items.length}</span>
               </span>
             }
           >

@@ -294,5 +294,8 @@
   "session.taskBoard.statAskUserCount": "AskUser",
   "session.taskBoard.statToolCallTotal": "Tool Calls",
   "session.taskBoard.statAgentsSpawned": "Agents Spawned",
-  "session.taskBoard.ungroupedFiles": "Ungrouped"
+  "session.taskBoard.ungroupedFiles": "Ungrouped",
+  "session.taskBoard.allPassed": "all passed",
+  "session.taskBoard.hasErrors": "has errors",
+  "session.taskBoard.neutral": "info"
 }

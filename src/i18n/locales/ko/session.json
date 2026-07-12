@@ -294,5 +294,8 @@
   "session.taskBoard.statAskUserCount": "AskUser",
   "session.taskBoard.statToolCallTotal": "도구 호출",
   "session.taskBoard.statAgentsSpawned": "Agent 호출",
-  "session.taskBoard.ungroupedFiles": "미분류"
+  "session.taskBoard.ungroupedFiles": "미분류",
+  "session.taskBoard.allPassed": "전체 통과",
+  "session.taskBoard.hasErrors": "오류 있음",
+  "session.taskBoard.neutral": "정보"
 }
