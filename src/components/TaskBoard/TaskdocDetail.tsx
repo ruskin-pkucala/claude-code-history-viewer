@@ -245,19 +245,22 @@ function LandingSection({ taskdoc }: { taskdoc: Taskdoc }) {
       )}
       {/* 做了什么 */}
       {landing.doneWhat && <LabeledText label={t('session.taskBoard.doneWhat', { defaultValue: 'What was done' })} value={landing.doneWhat} />}
-      {/* 改动文件 */}
+      {/* 改动文件(v4.1: CommitGroup[],批次2 改折叠渲染,这里临时平铺让编译过) */}
       {landing.changedFiles.length > 0 && (
         <div className="mb-2">
           <span className="text-2xs font-semibold text-muted-foreground block mb-1">
             {t('session.taskBoard.changedFiles', { defaultValue: 'Changed Files' })}
           </span>
           <ul className="space-y-0.5">
-            {landing.changedFiles.map((cf: ChangedFile, i: number) => (
-              <li key={i} className="text-xs text-foreground flex flex-col">
-                <span className="font-mono text-blue-600 dark:text-blue-400">{cf.path}</span>
-                {cf.note && <span className="text-muted-foreground text-2xs">{cf.note}</span>}
-              </li>
-            ))}
+            {landing.changedFiles.flatMap((cg, gi) =>
+              cg.files.map((cf: ChangedFile, fi: number) => (
+                <li key={`${gi}-${fi}`} className="text-xs text-foreground flex flex-col">
+                  {cg.commit && <span className="text-2xs text-muted-foreground/70 font-mono">{cg.commit}: {cg.message}</span>}
+                  <span className="font-mono text-blue-600 dark:text-blue-400">{cf.path}</span>
+                  {cf.note && <span className="text-muted-foreground text-2xs">{cf.note}</span>}
+                </li>
+              )),
+            )}
           </ul>
         </div>
       )}

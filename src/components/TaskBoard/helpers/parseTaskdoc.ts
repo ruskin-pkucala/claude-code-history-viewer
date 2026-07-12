@@ -140,15 +140,46 @@ export interface ChangedFile {
   note: string;
 }
 
+/** CommitGroup:按 commit 分组的改动文件(v4.1 唯一 schema 变更) */
+export interface CommitGroup {
+  commit: string;
+  message: string;
+  files: ChangedFile[];
+}
+
 /** 落盘交付区 */
 export interface LandingDelivery {
   goalRecap: GoalRecap;
   doneWhat: string;
-  changedFiles: ChangedFile[];
+  /** v4.1: 从 ChangedFile[] 改为 CommitGroup[] */
+  changedFiles: CommitGroup[];
   /** 落盘级关键决策(和 phase 级不同,纯字符串) */
   keyDecisions: string[];
   verificationResult: string;
   notes: string;
+}
+
+/** session 级统计(v4.1 解析器聚合,不从 markdown 解析) */
+export interface SessionStats {
+  taskCount: number;
+  phaseCount: number;
+  criticCount: number;
+  reviewerCount: number;
+  agentsSpawned: { type: string; count: number }[];
+  askUserCount: number;
+  toolCallTotal: number;
+}
+
+/** 验证结果归类条目(v4.1 解析器关键词归类) */
+export interface VerificationItem {
+  category: string;
+  items: string[];
+}
+
+/** 需注意归类条目(v4.1 解析器关键词归类) */
+export interface NoteItem {
+  category: string;
+  items: string[];
 }
 
 /** 解析结果 */
@@ -160,6 +191,12 @@ export interface Taskdoc {
   metaObservation?: string;
   /** 落盘交付区。无则 undefined */
   landing?: LandingDelivery;
+  /** v4.1 解析器聚合(计算属性,从不从 markdown 解析) */
+  sessionStats: SessionStats;
+  /** v4.1 解析器关键词归类(从 landing.verificationResult 归类,无 landing 则 undefined) */
+  verificationItems?: VerificationItem[];
+  /** v4.1 解析器关键词归类(从 landing.notes 归类,无 landing 则 undefined) */
+  noteItems?: NoteItem[];
 }
 
 // --- 字符串工具 ---
@@ -494,7 +531,7 @@ function parseLanding(body: string): LandingDelivery | undefined {
 
   const goalRecap: GoalRecap = { planned: '', actual: '', deviation: '' };
   let doneWhat = '';
-  const changedFiles: ChangedFile[] = [];
+  let changedFiles: CommitGroup[] = [];
   const keyDecisions: string[] = [];
   let verificationResult = '';
   let notes = '';
@@ -506,7 +543,7 @@ function parseLanding(body: string): LandingDelivery | undefined {
     } else if (title.includes('做了什么')) {
       doneWhat = sec.content;
     } else if (title.includes('改动文件')) {
-      parseChangedFilesSection(sec.content, changedFiles);
+      changedFiles = parseChangedFilesSection(sec.content);
     } else if (title.includes('关键决策')) {
       // 落盘级关键决策(纯字符串,每行一条)
       for (const line of sec.content.split('\n')) {
@@ -535,15 +572,194 @@ function parseGoalRecapSection(content: string, target: GoalRecap): void {
   }
 }
 
-/** 解析改动文件子节 */
-function parseChangedFilesSection(content: string, target: ChangedFile[]): void {
-  for (const line of content.split('\n')) {
-    // - `<path>` — <改动说明>  或  - <path> — <note>
-    const m = line.match(/^\s*-\s*[`"]?(.+?)[`"]?\s*(?:—|->|：|:)\s*(.+)$/);
-    if (m) {
-      target.push({ path: (m[1] ?? '').trim(), note: (m[2] ?? '').trim() });
+/**
+ * 解析改动文件子节为 CommitGroup[](v4.1)。
+ * 新格式:`- commit <hash>: <message>` 行后跟缩进 `- \`path\` — note` 文件行。
+ * 旧格式(平铺):首行非 `commit` 开头,全是 `- \`path\` — note` → 降级为单 CommitGroup(commit="" message="")。
+ */
+function parseChangedFilesSection(content: string): CommitGroup[] {
+  const lines = content.split('\n');
+  const groups: CommitGroup[] = [];
+  let currentGroup: CommitGroup | null = null;
+  // 降级收集:无 commit 行时把所有文件塞进单 group
+  let fallbackFiles: ChangedFile[] = [];
+
+  for (const line of lines) {
+    // 检测 commit 行: `- commit <hash>: <message>` 或 `- commit <hash>—<message>`
+    const commitMatch = line.match(/^\s*-\s*commit\s+([0-9a-fA-F]{7,40})\s*[:：]\s*(.+)$/);
+    if (commitMatch) {
+      // 如果之前在降级收集模式且有文件,先封存为单 group
+      if (!currentGroup && fallbackFiles.length > 0) {
+        groups.push({ commit: '', message: '', files: fallbackFiles });
+        fallbackFiles = [];
+      }
+      currentGroup = {
+        commit: (commitMatch[1] ?? '').trim(),
+        message: (commitMatch[2] ?? '').trim(),
+        files: [],
+      };
+      groups.push(currentGroup);
+      continue;
+    }
+
+    // 检测文件行: `- `path` — note` 或 `- path — note`
+    const fileMatch = line.match(/^\s*-\s*[`"]?(.+?)[`"]?\s*(?:—|->|：|:)\s*(.+)$/);
+    if (fileMatch) {
+      const file: ChangedFile = {
+        path: (fileMatch[1] ?? '').trim(),
+        note: (fileMatch[2] ?? '').trim(),
+      };
+      if (currentGroup) {
+        currentGroup.files.push(file);
+      } else {
+        // 降级:无 commit 行时收集到 fallbackFiles
+        fallbackFiles.push(file);
+      }
     }
   }
+
+  // 降级:如果有 fallbackFiles 未封存(说明从没遇到 commit 行),封存为单 group
+  if (fallbackFiles.length > 0) {
+    groups.push({ commit: '', message: '', files: fallbackFiles });
+  }
+
+  return groups;
+}
+
+// --- v4.1 计算属性(解析器侧聚合/归类,不从 markdown 解析) ---
+
+/**
+ * 从已解析的 tasks/phases 聚合 session 级统计(v4.1)。
+ * 数据单源:全部来自 flags/toolCalls,不要求 LLM 写 sessionStats 块。
+ * 与 v5 零冲突:v5 扩展 flags 时此函数自动跟着变。
+ */
+function computeSessionStats(tasks: TaskdocTask[]): SessionStats {
+  let phaseCount = 0;
+  let criticCount = 0;
+  let reviewerCount = 0;
+  let askUserCount = 0;
+  let toolCallTotal = 0;
+  const agentMap = new Map<string, number>();
+
+  for (const task of tasks) {
+    for (const phase of task.phases) {
+      phaseCount++;
+      if (phase.flags?.hasCritic) criticCount++;
+      if (phase.flags?.hasReviewer) reviewerCount++;
+      for (const tc of phase.toolCalls) {
+        toolCallTotal += tc.count;
+        // Agent/Task 工具算 agent spawn
+        const name = tc.name;
+        if (name === 'Agent' || name === 'Task') {
+          agentMap.set(name, (agentMap.get(name) ?? 0) + tc.count);
+        }
+        if (name === 'AskUserQuestion') {
+          askUserCount += tc.count;
+        }
+      }
+    }
+  }
+
+  return {
+    taskCount: tasks.length,
+    phaseCount,
+    criticCount,
+    reviewerCount,
+    agentsSpawned: Array.from(agentMap.entries()).map(([type, count]) => ({ type, count })),
+    askUserCount,
+    toolCallTotal,
+  };
+}
+
+/**
+ * 验证结果关键词归类(v4.1)。
+ * lazy: 关键词匹配不保证 100% 准,天花板是"覆盖常见测试类型词";升级触发:归类不准时扩关键词表。
+ * 策略:每行按关键词归到 category,无匹配归 "other"。
+ */
+function classifyVerificationItems(verificationResult: string): VerificationItem[] {
+  if (!verificationResult?.trim()) return [];
+  const rules: { category: string; keywords: string[] }[] = [
+    { category: 'tsc', keywords: ['tsc', 'typescript', '类型'] },
+    { category: 'lint', keywords: ['lint', 'eslint'] },
+    { category: 'cargo', keywords: ['cargo', 'clippy', 'fmt', 'rust'] },
+    { category: 'test', keywords: ['vitest', 'test', '前端全量', '测试'] },
+    { category: 'i18n', keywords: ['i18n', 'locale', '语言'] },
+    { category: 'integration', keywords: ['集成', '真实数据', 'real'] },
+  ];
+  const gitHashRe = /\b[0-9a-f]{7,40}\b/;
+  const itemsByCat = new Map<string, string[]>();
+  const pushItem = (cat: string, line: string) => {
+    const arr = itemsByCat.get(cat) ?? [];
+    arr.push(line);
+    itemsByCat.set(cat, arr);
+  };
+
+  for (const raw of verificationResult.split('\n')) {
+    const line = raw.trim();
+    if (!line) continue;
+    const lower = line.toLowerCase();
+    // git commit 优先(行里含 hash 且含 commit 关键词)
+    if ((lower.includes('commit') || lower.includes('commits')) && gitHashRe.test(line)) {
+      pushItem('git commits', line);
+      continue;
+    }
+    let matched = false;
+    for (const rule of rules) {
+      if (rule.keywords.some((kw) => lower.includes(kw))) {
+        pushItem(rule.category, line);
+        matched = true;
+        break;
+      }
+    }
+    if (!matched) {
+      // 单独的 hash 行(无 commit 关键词)也归 git commits
+      if (gitHashRe.test(line) && /^[0-9a-f, ]+$/.test(line.replace(/[^0-9a-f, ]/g, ''))) {
+        pushItem('git commits', line);
+      } else {
+        pushItem('other', line);
+      }
+    }
+  }
+
+  return Array.from(itemsByCat.entries()).map(([category, items]) => ({ category, items }));
+}
+
+/**
+ * 需注意关键词归类(v4.1)。
+ * lazy: 关键词匹配天花板同 classifyVerificationItems;升级触发同上。
+ */
+function classifyNoteItems(notes: string): NoteItem[] {
+  if (!notes?.trim()) return [];
+  const rules: { category: string; keywords: string[] }[] = [
+    { category: 'assumption', keywords: ['假设', '未要求', '显式声明', '声明假设'] },
+    { category: 'tech-debt', keywords: ['技术债', '硬编码', '既有', '债'] },
+    { category: 'handoff', keywords: ['交接', 'handoff', 'HANDOFF', '下一个', '方案在', '留给'] },
+    { category: 'version-control', keywords: ['gitignore', '版本控制', '不进 git', '被忽略'] },
+    { category: 'automemory', keywords: ['automemory', '记入', 'memory'] },
+    { category: 'known-breakage', keywords: ['断裂', '未配线', '未生效'] },
+  ];
+  const itemsByCat = new Map<string, string[]>();
+  const pushItem = (cat: string, line: string) => {
+    const arr = itemsByCat.get(cat) ?? [];
+    arr.push(line);
+    itemsByCat.set(cat, arr);
+  };
+
+  for (const raw of notes.split('\n')) {
+    const line = raw.trim();
+    if (!line) continue;
+    let matched = false;
+    for (const rule of rules) {
+      if (rule.keywords.some((kw) => line.includes(kw))) {
+        pushItem(rule.category, line);
+        matched = true;
+        break;
+      }
+    }
+    if (!matched) pushItem('other', line);
+  }
+
+  return Array.from(itemsByCat.entries()).map(([category, items]) => ({ category, items }));
 }
 
 // --- Phase 常量 ---
@@ -748,8 +964,18 @@ export function parseTaskdoc(markdown: string): Taskdoc | null {
   }
 
   if (tasks.length === 0 && !overview.overallGoal && !landing) return null;
-  const result: Taskdoc = { meta, overview, tasks };
+  const result: Taskdoc = {
+    meta,
+    overview,
+    tasks,
+    sessionStats: computeSessionStats(tasks),
+  };
   if (metaObservation) result.metaObservation = metaObservation;
-  if (landing) result.landing = landing;
+  if (landing) {
+    result.landing = landing;
+    // v4.1 归类(从 landing 自由文本关键词归类,不依赖 LLM 手写 category)
+    result.verificationItems = classifyVerificationItems(landing.verificationResult);
+    result.noteItems = classifyNoteItems(landing.notes);
+  }
   return result;
 }

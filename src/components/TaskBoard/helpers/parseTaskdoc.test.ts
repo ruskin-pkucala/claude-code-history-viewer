@@ -483,11 +483,13 @@ generator: main
     expect(l.goalRecap.deviation).toBe('无偏差');
     // 做了什么
     expect(l.doneWhat).toContain('重构 parseTaskdoc.ts');
-    // 改动文件
-    expect(l.changedFiles).toHaveLength(2);
-    expect(l.changedFiles[0]!.path).toBe('src/components/TaskBoard/helpers/parseTaskdoc.ts');
-    expect(l.changedFiles[0]!.note).toContain('重构为 v4 分块解析');
-    expect(l.changedFiles[1]!.path).toContain('parseTaskdoc.test.ts');
+    // 改动文件(v4.1: CommitGroup[],平铺格式降级为单 group)
+    expect(l.changedFiles).toHaveLength(1);
+    expect(l.changedFiles[0]!.commit).toBe('');  // 降级:无 commit 行
+    expect(l.changedFiles[0]!.files).toHaveLength(2);
+    expect(l.changedFiles[0]!.files[0]!.path).toBe('src/components/TaskBoard/helpers/parseTaskdoc.ts');
+    expect(l.changedFiles[0]!.files[0]!.note).toContain('重构为 v4 分块解析');
+    expect(l.changedFiles[0]!.files[1]!.path).toContain('parseTaskdoc.test.ts');
     // 关键决策
     expect(l.keyDecisions.length).toBeGreaterThanOrEqual(3);
     expect(l.keyDecisions[0]).toContain('分块解析');
@@ -496,11 +498,100 @@ generator: main
     expect(l.verificationResult).toContain('vitest run: 全绿');
     // 需注意
     expect(l.notes).toContain('v2 历史 taskdoc');
+
+    // --- v4.1 计算属性 ---
+    // sessionStats 聚合(从 flags/toolCalls)
+    expect(r.sessionStats).toBeDefined();
+    expect(r.sessionStats.taskCount).toBe(r.tasks.length);
+    expect(r.sessionStats.phaseCount).toBe(r.tasks.reduce((s, t) => s + t.phases.length, 0));
+    expect(r.sessionStats.criticCount).toBeGreaterThanOrEqual(0);
+    // verificationItems 关键词归类(tsc/vitest/lint 三行 → tsc/test/lint 三类)
+    expect(r.verificationItems).toBeDefined();
+    const vCats = r.verificationItems!.map((v) => v.category);
+    expect(vCats).toContain('tsc');
+    expect(vCats).toContain('lint');
+    expect(vCats).toContain('test');  // vitest 含 "test"
+    const tscItem = r.verificationItems!.find((v) => v.category === 'tsc');
+    expect(tscItem!.items.some((it) => it.includes('tsc --build'))).toBe(true);
+    // noteItems 关键词归类(无匹配关键词 → other)
+    expect(r.noteItems).toBeDefined();
+    expect(r.noteItems!.length).toBeGreaterThan(0);
   });
 
   it('无落盘交付区时为 undefined', () => {
     const r = parseTaskdoc(SAMPLE_V2)!;
     expect(r.landing).toBeUndefined();
+  });
+
+  it('v4.1: CommitGroup 新格式按 commit 分组', () => {
+    const md = `---
+session: ccc-1111-2222-3333-444455556666
+project: TestProject
+generated: 2026-07-12
+source: offline-llm
+messageCount: 10
+generator: main
+---
+
+# Session 任务线
+
+## Session 概述
+- **整体目标**: 测试 commit 分组
+
+## 任务列表
+
+### Task 1: 测试
+- **边界**: msg 1 - 10 (10 条)
+- **摘要**: 测 commit 分组
+- **phases**:
+  #### 阶段1: 执行
+  - **区间**: msg 1-10 (10 条)
+  - **flags**:
+    - inferred=F, hasCritic=F, hasReviewer=F, hasUserInterruption=F, hasCommit=T, hasPlanning=F, hasAutomemory=F, hasBasicMemory=F
+    - skillUsed=, leadUuid=abc
+
+## 落盘交付
+### 目标回扣
+原计划目标: 测 commit
+实际交付: 测完
+偏差: 无
+
+### 改动文件
+- commit 63832d3: parseTaskdoc v4 分块解析
+  - \`src/parseTaskdoc.ts\` — v4 分块解析
+  - \`src/parseTaskdoc.test.ts\` — 38 测试
+- commit ec8ae33: taskdoc 重生成
+  - \`docs/record/cchv.taskdoc.md\` — v4 重生成
+
+### 验证结果
+- tsc: 0 errors
+- commits: 63832d3, ec8ae33
+
+### 需注意
+- 假设: 用户未要求 X
+- 技术债: toast 硬编码
+`;
+    const r = parseTaskdoc(md)!;
+    const l = r.landing!;
+    // CommitGroup 新格式:2 个 commit group
+    expect(l.changedFiles).toHaveLength(2);
+    expect(l.changedFiles[0]!.commit).toBe('63832d3');
+    expect(l.changedFiles[0]!.message).toContain('parseTaskdoc');
+    expect(l.changedFiles[0]!.files).toHaveLength(2);
+    expect(l.changedFiles[0]!.files[0]!.path).toBe('src/parseTaskdoc.ts');
+    expect(l.changedFiles[1]!.commit).toBe('ec8ae33');
+    expect(l.changedFiles[1]!.files).toHaveLength(1);
+    // verificationItems 归类:tsc + git commits
+    const vCats = r.verificationItems!.map((v) => v.category);
+    expect(vCats).toContain('tsc');
+    expect(vCats).toContain('git commits');
+    // noteItems 归类:assumption + tech-debt
+    const nCats = r.noteItems!.map((n) => n.category);
+    expect(nCats).toContain('assumption');
+    expect(nCats).toContain('tech-debt');
+    // sessionStats: hasCommit=T 的 phase 计入(toolCallTotal=0,criticCount=0)
+    expect(r.sessionStats.taskCount).toBe(1);
+    expect(r.sessionStats.phaseCount).toBe(1);
   });
 
   // --- 容错 ---
