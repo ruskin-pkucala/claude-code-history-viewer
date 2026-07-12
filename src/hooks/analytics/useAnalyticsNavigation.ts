@@ -59,15 +59,12 @@ export function useAnalyticsNavigation() {
     clearAnalyticsErrors();
   }, [setAnalyticsCurrentView, clearAnalyticsErrors]);
 
-  /** 切到任务看板视图(项目绑定,不依赖 messages) */
+  /** 切到任务看板视图(项目绑定但允许无项目,看板内部处理空状态) */
   const switchToTasks = useCallback(async () => {
-    const project = useAppStore.getState().selectedProject;
-    if (!project) {
-      throw new Error(t("common.hooks.noProjectSelected"));
-    }
+    // 改动 7:无项目时也切视图(看板有 noProject 空状态),不 throw
     setAnalyticsCurrentView("tasks");
     clearAnalyticsErrors();
-  }, [setAnalyticsCurrentView, clearAnalyticsErrors, t]);
+  }, [setAnalyticsCurrentView, clearAnalyticsErrors]);
 
   const switchToTokenStats = useCallback(async () => {
     const project = useAppStore.getState().selectedProject;

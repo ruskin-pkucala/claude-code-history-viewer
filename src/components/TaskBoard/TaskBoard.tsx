@@ -15,7 +15,7 @@ import { FileText, FolderOpen, Loader2, AlertCircle, ChevronDown } from 'lucide-
 import { OverlayScrollbarsComponent } from 'overlayscrollbars-react';
 import { useAppStore } from '@/store/useAppStore';
 import { listTaskdocs, readTaskdoc, type TaskdocMeta } from '@/services/taskdocApi';
-import { parseTaskdoc, type Taskdoc } from './helpers/parseTaskdoc';
+import { parseTaskdoc, type Taskdoc, type TaskdocTask, type Phase } from './helpers/parseTaskdoc';
 import { TaskdocDetail } from './TaskdocDetail';
 import { cn } from '@/lib/utils';
 
@@ -36,6 +36,47 @@ function deriveTaskdocDir(actualPath: string): string {
  */
 function stripExtension(fileName: string): string {
   return fileName.replace(/\.taskdoc\.md$/, '');
+}
+
+/**
+ * 阶段 → 语义色圆点(Tailwind bg),与 PhaseStream.PHASE_COLORS 保持一致。
+ * 改动 1:左列表子任务树用此色渲染阶段圆点。
+ * lazy: 硬编码副本(约束不改 PhaseStream),PhaseStream 改色时需同步此处。
+ */
+const PHASE_DOT_COLORS: Record<Phase, string> = {
+  '理解': 'bg-blue-500',
+  '规划': 'bg-violet-500',
+  '执行': 'bg-amber-500',
+  '验证': 'bg-emerald-500',
+  '落盘': 'bg-slate-500',
+};
+
+/**
+ * 取 overallGoal 首句(第一个句号/换行前的内容),截断到 ~40 字。
+ * 改动 1:左列表父条目副标题。
+ */
+function extractFirstSentence(text: string, maxLen = 40): string {
+  if (!text) return '';
+  // 首句:到第一个句号/换行
+  const firstLine = text.split(/[。\n]/)[0] ?? text;
+  if (firstLine.length <= maxLen) return firstLine;
+  return `${firstLine.slice(0, maxLen)}…`;
+}
+
+/**
+ * 取 task 经历的阶段(去重,保持出现顺序)。
+ * 改动 1:子任务圆点列表。
+ */
+function getTaskPhases(task: TaskdocTask): Phase[] {
+  const seen = new Set<Phase>();
+  const result: Phase[] = [];
+  for (const p of task.phases) {
+    if (!seen.has(p.phase)) {
+      seen.add(p.phase);
+      result.push(p.phase);
+    }
+  }
+  return result;
 }
 
 /**
@@ -187,6 +228,22 @@ export function TaskBoard() {
     setSelectedFileName(fileName);
   }, []);
 
+  /**
+   * 改动 1:子任务点击 handler。
+   * 若点的不是当前选中文件 → 先 selectFile(触发详情重新加载),等渲染后滚动;
+   * 若已是当前文件 → 直接滚动到对应 TaskBlock。
+   * setTimeout 等 React 渲染 + OverlayScrollbars 挂载完成。
+   */
+  const handleSubTaskClick = useCallback((fileName: string, taskIndex: number) => {
+    if (fileName !== selectedFileName) {
+      setSelectedFileName(fileName);
+    }
+    // 等详情渲染(新选文件需等 parseTaskdoc 跑完,用 setTimeout 兜底)
+    setTimeout(() => {
+      document.getElementById(`task-${taskIndex}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 100);
+  }, [selectedFileName]);
+
   const handleNavigateToPhase = useCallback(async (leadUuid: string, sessionUuid: string) => {
     await navigateToPhaseStart(leadUuid, sessionUuid);
   }, []);
@@ -261,22 +318,61 @@ export function TaskBoard() {
               <ul className="py-1">
                 {taskdocs.map((td) => {
                   const isActive = td.fileName === selectedFileName;
+                  // 改动 1:选中项的 taskdoc 已就绪时展开子任务树(懒加载)
+                  const showSubTasks = isActive && taskdoc && taskdoc.tasks.length > 0;
+                  // 副标题:选中项取 overallGoal 首句;未选中无副标题
+                  const subtitle = isActive && taskdoc
+                    ? extractFirstSentence(taskdoc.overview.overallGoal)
+                    : '';
                   return (
                     <li key={td.fileName}>
+                      {/* 父条目 */}
                       <button
                         type="button"
                         onClick={() => handleSelectFile(td.fileName)}
                         aria-current={isActive ? 'true' : undefined}
                         className={cn(
-                          'w-full text-left px-3 py-2 text-xs font-mono transition-colors flex items-center gap-1.5',
+                          'w-full text-left px-3 py-2 transition-colors flex flex-col gap-0.5',
                           isActive
                             ? 'bg-accent/15 text-accent border-l-2 border-accent'
                             : 'text-muted-foreground hover:text-foreground hover:bg-muted/50 border-l-2 border-transparent',
                         )}
                       >
-                        <FileText className="w-3 h-3 shrink-0" />
-                        {stripExtension(td.fileName)}
+                        <span className="flex items-center gap-1.5">
+                          <FileText className="w-3 h-3 shrink-0" />
+                          <span className="font-mono text-xs">{stripExtension(td.fileName)}</span>
+                        </span>
+                        {subtitle && (
+                          <span className="text-2xs text-muted-foreground pl-6 truncate" title={taskdoc?.overview.overallGoal ?? ''}>
+                            {subtitle}
+                          </span>
+                        )}
                       </button>
+                      {/* 子任务列表(选中且 taskdoc 就绪时展开) */}
+                      {showSubTasks && taskdoc && (
+                        <ul className="pb-1">
+                          {taskdoc.tasks.map((task, taskIdx) => {
+                            const phases = getTaskPhases(task);
+                            return (
+                              <li key={taskIdx}>
+                                <button
+                                  type="button"
+                                  onClick={() => handleSubTaskClick(td.fileName, taskIdx)}
+                                  className="w-full text-left pl-6 pr-3 py-1 text-2xs text-muted-foreground hover:text-foreground hover:bg-muted/30 transition-colors flex items-center gap-1.5 border-l-2 border-transparent"
+                                >
+                                  {/* 阶段色圆点(该 task 经历的阶段去重) */}
+                                  <span className="flex items-center gap-0.5 shrink-0">
+                                    {phases.map((ph) => (
+                                      <span key={ph} className={cn('w-1.5 h-1.5 rounded-full', PHASE_DOT_COLORS[ph])} />
+                                    ))}
+                                  </span>
+                                  <span className="truncate">{task.title}</span>
+                                </button>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      )}
                     </li>
                   );
                 })}

@@ -90,7 +90,7 @@ export const Header = ({ analyticsActions, analyticsComputed, updater }: HeaderP
   };
 
   const handleLoadTasks = async () => {
-    if (!selectedProject) return;
+    // 改动 7:无项目也切到任务看板视图(看板内部有 noProject 空状态)
     try {
       await analyticsActions.switchToTasks();
     } catch (error) {
@@ -330,7 +330,6 @@ export const Header = ({ analyticsActions, analyticsComputed, updater }: HeaderP
             icon={LayoutList}
             label={t("session.taskBoard.navLabel")}
             isActive={computed.isTasksView}
-            disabled={!selectedProject}
             onClick={() => {
               if (computed.isTasksView) {
                 analyticsActions.switchToMessages();
