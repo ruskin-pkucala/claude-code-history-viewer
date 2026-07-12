@@ -24,9 +24,10 @@ type LoadState = 'idle' | 'loading' | 'error';
 /**
  * 规范化项目路径为正斜杠,拼上 docs/record/。
  * Windows actual_path 含反斜杠,统一转正斜杠传后端,后端 canonicalize 处理。
+ * m6 修复:去尾斜杠后再拼,避免双斜杠。
  */
 function deriveTaskdocDir(actualPath: string): string {
-  const normalized = actualPath.replace(/\\/g, '/');
+  const normalized = actualPath.replace(/\\/g, '/').replace(/\/+$/, '');
   return `${normalized}/docs/record/`;
 }
 
@@ -44,7 +45,8 @@ function stripExtension(fileName: string): string {
  * 参考 GlobalSearchModal:201-204 的编排模式。
  */
 async function navigateToPhaseStart(leadUuid: string, sessionUuid: string): Promise<void> {
-  if (!leadUuid || !sessionUuid) return;
+  // m4 修复:允许 leadUuid 为空(session 级跳转),只要求 sessionUuid 非空。
+  if (!sessionUuid) return;
   const store = useAppStore.getState();
   const { selectProject, selectSession, navigateToMessage, setAnalyticsCurrentView, projects, sessions, selectedProject } = store;
 
@@ -85,10 +87,15 @@ async function navigateToPhaseStart(leadUuid: string, sessionUuid: string): Prom
 
   // 切视图 + 设 target + 加载 messages
   setAnalyticsCurrentView('messages');
-  navigateToMessage(leadUuid);
-  if (selectedProject?.path !== matchedProject.path) {
-    await selectProject(matchedProject);
+  // m4 修复:leadUuid 非空才设 target;为空时只切 session 消息视图(不设 target)
+  if (leadUuid) {
+    navigateToMessage(leadUuid);
+  } else {
+    console.warn('[TaskBoard] leadUuid 为空,仅切到 session 消息视图,不设跳转 target');
   }
+  // M1 修复:去掉 selectedProject 路径比较守卫(闭包过期)。
+  // await 后 selectedProject 是旧值,守卫误判。无条件调 selectProject(对齐 GlobalSearchModal:200-204)。
+  await selectProject(matchedProject);
   await selectSession(matchedSession);
 }
 
@@ -156,7 +163,10 @@ export function TaskBoard() {
     setContentState('loading');
     setContentError(null);
 
-    readTaskdoc(selectedFileName, taskdocDir)
+    // C1 修复:拼完整路径再传,Rust canonicalize 需绝对路径。
+    // taskdocDir 已规范化为正斜杠,用 / 分隔即可(参照 DailyReportViewer:91-92)。
+    const fullPath = `${taskdocDir}${taskdocDir.endsWith('/') ? '' : '/'}${selectedFileName}`;
+    readTaskdoc(fullPath, taskdocDir)
       .then((md) => {
         if (cancelled) return;
         const parsed = parseTaskdoc(md);

@@ -5,8 +5,8 @@
  * 직접 수정하지 마세요.
  *
  * 생성 명령: pnpm run generate:i18n-types
- * 생성 시간: 2026-07-12T00:50:35.946Z
- * 총 키 개수: 1903
+ * 생성 시간: 2026-07-12T01:29:15.109Z
+ * 총 키 개수: 1896
  * Namespace 수: 11
  */
 
@@ -413,7 +413,7 @@ export type AnalyticsKeys =
   | 'analytics.weeklyActivity';
 
 /**
- * session namespace의 번역 키 (295개)
+ * session namespace의 번역 키 (288개)
  * 파일: locales/{lang}/session.json
  */
 export type SessionKeys =
@@ -642,7 +642,6 @@ export type SessionKeys =
   | 'session.taskBoard.actual'
   | 'session.taskBoard.alternatives'
   | 'session.taskBoard.changedFiles'
-  | 'session.taskBoard.collapseTask'
   | 'session.taskBoard.compactBreaks'
   | 'session.taskBoard.complianceLabel'
   | 'session.taskBoard.constraints'
@@ -653,17 +652,18 @@ export type SessionKeys =
   | 'session.taskBoard.emptyDesc'
   | 'session.taskBoard.emptyTitle'
   | 'session.taskBoard.error.loadTasks'
-  | 'session.taskBoard.expandTask'
+  | 'session.taskBoard.flagAutomemory'
+  | 'session.taskBoard.flagBasicMemory'
+  | 'session.taskBoard.flagCommit'
   | 'session.taskBoard.flagCritic'
-  | 'session.taskBoard.flagUserInterrupt'
+  | 'session.taskBoard.flagInterrupt'
+  | 'session.taskBoard.flagPlanning'
+  | 'session.taskBoard.flagReviewer'
   | 'session.taskBoard.goalRecap'
   | 'session.taskBoard.harnessValueLabel'
   | 'session.taskBoard.impact'
-  | 'session.taskBoard.inferredPhase'
-  | 'session.taskBoard.jumpToPhase'
   | 'session.taskBoard.jumpToPhaseStart'
   | 'session.taskBoard.jumpToSession'
-  | 'session.taskBoard.jumpToTask'
   | 'session.taskBoard.keyDecisionsLabel'
   | 'session.taskBoard.keyIssuesLabel'
   | 'session.taskBoard.landing'
@@ -672,19 +672,14 @@ export type SessionKeys =
   | 'session.taskBoard.listTitle'
   | 'session.taskBoard.loadErrorTitle'
   | 'session.taskBoard.loading'
-  | 'session.taskBoard.lowConfidence'
-  | 'session.taskBoard.mayContainMultipleTasks'
-  | 'session.taskBoard.mediumConfidence'
   | 'session.taskBoard.messageCount'
   | 'session.taskBoard.metaObservation'
   | 'session.taskBoard.method'
   | 'session.taskBoard.navLabel'
-  | 'session.taskBoard.noPhaseDeclaration'
   | 'session.taskBoard.noPhaseSuggestion'
   | 'session.taskBoard.noProject'
   | 'session.taskBoard.noProjectDesc'
   | 'session.taskBoard.noProjectTitle'
-  | 'session.taskBoard.noSession'
   | 'session.taskBoard.noUuid'
   | 'session.taskBoard.noUuidTooltip'
   | 'session.taskBoard.notes'
@@ -697,9 +692,7 @@ export type SessionKeys =
   | 'session.taskBoard.resolved'
   | 'session.taskBoard.restatement'
   | 'session.taskBoard.result'
-  | 'session.taskBoard.sessionHarnessOverview'
   | 'session.taskBoard.sessionOverview'
-  | 'session.taskBoard.switchToMessages'
   | 'session.taskBoard.taskBoundary'
   | 'session.taskBoard.taskLandscape'
   | 'session.taskBoard.thinkingLabel'
@@ -3085,7 +3078,6 @@ export type TranslationKey =
   | 'session.taskBoard.actual'
   | 'session.taskBoard.alternatives'
   | 'session.taskBoard.changedFiles'
-  | 'session.taskBoard.collapseTask'
   | 'session.taskBoard.compactBreaks'
   | 'session.taskBoard.complianceLabel'
   | 'session.taskBoard.constraints'
@@ -3096,17 +3088,18 @@ export type TranslationKey =
   | 'session.taskBoard.emptyDesc'
   | 'session.taskBoard.emptyTitle'
   | 'session.taskBoard.error.loadTasks'
-  | 'session.taskBoard.expandTask'
+  | 'session.taskBoard.flagAutomemory'
+  | 'session.taskBoard.flagBasicMemory'
+  | 'session.taskBoard.flagCommit'
   | 'session.taskBoard.flagCritic'
-  | 'session.taskBoard.flagUserInterrupt'
+  | 'session.taskBoard.flagInterrupt'
+  | 'session.taskBoard.flagPlanning'
+  | 'session.taskBoard.flagReviewer'
   | 'session.taskBoard.goalRecap'
   | 'session.taskBoard.harnessValueLabel'
   | 'session.taskBoard.impact'
-  | 'session.taskBoard.inferredPhase'
-  | 'session.taskBoard.jumpToPhase'
   | 'session.taskBoard.jumpToPhaseStart'
   | 'session.taskBoard.jumpToSession'
-  | 'session.taskBoard.jumpToTask'
   | 'session.taskBoard.keyDecisionsLabel'
   | 'session.taskBoard.keyIssuesLabel'
   | 'session.taskBoard.landing'
@@ -3115,19 +3108,14 @@ export type TranslationKey =
   | 'session.taskBoard.listTitle'
   | 'session.taskBoard.loadErrorTitle'
   | 'session.taskBoard.loading'
-  | 'session.taskBoard.lowConfidence'
-  | 'session.taskBoard.mayContainMultipleTasks'
-  | 'session.taskBoard.mediumConfidence'
   | 'session.taskBoard.messageCount'
   | 'session.taskBoard.metaObservation'
   | 'session.taskBoard.method'
   | 'session.taskBoard.navLabel'
-  | 'session.taskBoard.noPhaseDeclaration'
   | 'session.taskBoard.noPhaseSuggestion'
   | 'session.taskBoard.noProject'
   | 'session.taskBoard.noProjectDesc'
   | 'session.taskBoard.noProjectTitle'
-  | 'session.taskBoard.noSession'
   | 'session.taskBoard.noUuid'
   | 'session.taskBoard.noUuidTooltip'
   | 'session.taskBoard.notes'
@@ -3140,9 +3128,7 @@ export type TranslationKey =
   | 'session.taskBoard.resolved'
   | 'session.taskBoard.restatement'
   | 'session.taskBoard.result'
-  | 'session.taskBoard.sessionHarnessOverview'
   | 'session.taskBoard.sessionOverview'
-  | 'session.taskBoard.switchToMessages'
   | 'session.taskBoard.taskBoundary'
   | 'session.taskBoard.taskLandscape'
   | 'session.taskBoard.thinkingLabel'

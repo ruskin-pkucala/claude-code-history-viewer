@@ -386,8 +386,8 @@ function parseComplianceBlock(phaseBody: string): ComplianceEntry[] {
       if (itemMatch) {
         const protocol = (itemMatch[1] ?? '').trim();
         const rest = (itemMatch[2] ?? '').trim();
-        // 用 → 分隔 how 和 outcome
-        const arrowIdx = rest.indexOf('→');
+        // M2 修复:用 lastIndexOf('→') 分割(outcome 通常是最后短语),how 含 → 不截断
+        const arrowIdx = rest.lastIndexOf('→');
         let how = rest;
         let outcome = '';
         if (arrowIdx >= 0) {
@@ -479,7 +479,8 @@ function parseOverview(blockText: string): SessionOverview {
 
 /** 从 body 提取落盘交付区(## 落盘交付 到文末或下一个 ## ) */
 function parseLanding(body: string): LandingDelivery | undefined {
-  const landingMatch = body.match(/##\s*落盘交付\s*\n([\s\S]*?)$/);
+  // m5 修复:贪婪匹配吃到末尾,无 $ 锚定(避免尾随空行截断)
+  const landingMatch = body.match(/##\s*落盘交付\s*\n([\s\S]*)/);
   if (!landingMatch) return undefined;
 
   const landingBody = landingMatch[1] ?? '';

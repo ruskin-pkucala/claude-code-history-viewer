@@ -39,16 +39,17 @@ const PHASE_TEXT_COLORS: Record<Phase, string> = {
   '落盘': 'text-slate-500',
 };
 
-/** flags badge 紧凑渲染(8 布尔 + skillUsed) */
+/** flags badge 紧凑渲染(8 布尔 + skillUsed)。m3 修复:标签走 i18n。 */
 function FlagsBadges({ flags }: { flags: PhaseFlags }) {
+  const { t } = useTranslation();
   const badges: { label: string; cls: string }[] = [];
-  if (flags.hasCritic) badges.push({ label: 'critic', cls: 'bg-violet-100 text-violet-700' });
-  if (flags.hasReviewer) badges.push({ label: 'reviewer', cls: 'bg-indigo-100 text-indigo-700' });
-  if (flags.hasUserInterruption) badges.push({ label: '⚡ interrupt', cls: 'bg-amber-100 text-amber-700' });
-  if (flags.hasCommit) badges.push({ label: '✅ commit', cls: 'bg-emerald-100 text-emerald-700' });
-  if (flags.hasPlanning) badges.push({ label: '📁 planning', cls: 'bg-blue-100 text-blue-700' });
-  if (flags.hasAutomemory) badges.push({ label: '🧠 automemory', cls: 'bg-pink-100 text-pink-700' });
-  if (flags.hasBasicMemory) badges.push({ label: '🔗 basic-mem', cls: 'bg-teal-100 text-teal-700' });
+  if (flags.hasCritic) badges.push({ label: t('session.taskBoard.flagCritic', { defaultValue: 'critic' }), cls: 'bg-violet-100 text-violet-700' });
+  if (flags.hasReviewer) badges.push({ label: t('session.taskBoard.flagReviewer', { defaultValue: 'reviewer' }), cls: 'bg-indigo-100 text-indigo-700' });
+  if (flags.hasUserInterruption) badges.push({ label: `⚡ ${t('session.taskBoard.flagInterrupt', { defaultValue: 'interrupt' })}`, cls: 'bg-amber-100 text-amber-700' });
+  if (flags.hasCommit) badges.push({ label: `✅ ${t('session.taskBoard.flagCommit', { defaultValue: 'commit' })}`, cls: 'bg-emerald-100 text-emerald-700' });
+  if (flags.hasPlanning) badges.push({ label: `📁 ${t('session.taskBoard.flagPlanning', { defaultValue: 'planning' })}`, cls: 'bg-blue-100 text-blue-700' });
+  if (flags.hasAutomemory) badges.push({ label: `🧠 ${t('session.taskBoard.flagAutomemory', { defaultValue: 'automemory' })}`, cls: 'bg-pink-100 text-pink-700' });
+  if (flags.hasBasicMemory) badges.push({ label: `🔗 ${t('session.taskBoard.flagBasicMemory', { defaultValue: 'basic-mem' })}`, cls: 'bg-teal-100 text-teal-700' });
   if (flags.skillUsed.length > 0) {
     badges.push({ label: `skill: ${flags.skillUsed.join(', ')}`, cls: 'bg-slate-100 text-slate-700' });
   }
