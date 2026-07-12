@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-If the user's prompt starts with “EP:”, then the user wants to enhance the prompt. Read the PROMPT_ENHANCER.md file and follow the guidelines to enhance the user's prompt. Show the user the enhancement and get their permission to run it before taking action on the enhanced prompt.
+If the user's prompt starts with “EP:”, then the user wants to enhance the prompt. Read the `docs/guide/prompt-enhancer.md` file and follow the guidelines to enhance the user's prompt. Show the user the enhancement and get their permission to run it before taking action on the enhanced prompt.
 
 The enhanced prompts will follow the language of the original prompt (e.g., Korean prompt input will output Korean prompt enhancements, English prompt input will output English prompt enhancements, etc.)
 
@@ -18,6 +18,11 @@ never as a mandatory first step.
 예측 가능성이 높은 설계 추구
 높은 응집도 설계 추구
 낮은 결합도 설계 추구
+
+### 文档与目录组织
+
+- **superpowers 产物**(plans/specs)存 `.planning/superpowers/`,不存 `docs/superpowers/`。writing-plans skill 默认路径被本声明覆盖。
+- **文档与工程目录组织**见 `~/.claude/rules/doc-organization.md`(根目录铁律、docs/ 子目录、.planning/ 流程产物归属、命名规范)。
 
 ## Project Overview
 
