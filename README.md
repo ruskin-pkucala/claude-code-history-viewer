@@ -136,11 +136,11 @@ The Task Board reads **taskdoc** files — LLM-authored session execution report
 
 | Category | What it covers | Coverage |
 |----------|----------------|----------|
-| **C. Session process** | thinking / tool-use / harness-compliance / key issues / key decisions / verification / flags per phase | ✅ Full (v4) + aggregation/classification (v4.1) |
+| **C. Session process** | thinking / tool-use / harness-compliance / key issues / key decisions / verification / flags per phase | ✅ Full (v4) + aggregation/classification (v4.1) + display polish (v4.2: relative-time sort, collapsible status labels, 0-value suppression) |
 | **A. Harness environment** | which plugins/skills/commands/agents/hooks actually triggered this session | 🟡 Partial — agent spawn stats aggregated (v4.1); full trigger tracking planned for v5 |
 | **B. Cross-artifact refs** | links to automemory / Basic Memory / critic-feedback / HANDOFF / planning files | ❌ Not yet — planned for v5 (taskdoc as "index center" of a session) |
 
-**Design philosophy**: *no redundancy fear, only loss fear* — capture the full process (how each phase was thought through, what tools did, how harness protocols played out, what was decided and why), not just outcomes. The taskdoc schema (v4) structures this as: understanding/landing at session level + plan/execute/verify phases per task, with structured fields per phase (thinking, compliance events, verification, key issues/decisions). v4.1 adds parser-side aggregation (sessionStats) and keyword classification (verification/notes grouping) so existing taskdocs render grouped without regeneration.
+**Design philosophy**: *no redundancy fear, only loss fear* — capture the full process (how each phase was thought through, what tools did, how harness protocols played out, what was decided and why), not just outcomes. The taskdoc schema (v4) structures this as: understanding/landing at session level + plan/execute/verify phases per task, with structured fields per phase (thinking, compliance events, verification, key issues/decisions). v4.1 adds parser-side aggregation (sessionStats) and keyword classification (verification/notes grouping) so existing taskdocs render grouped without regeneration. v4.2 polishes the display layer: list sorted by recency with relative-time badges, verification/notes collapsed with status labels (all passed / has errors), CommitGroup ungrouped-file fix, and honest 0-value suppression.
 
 See [docs/manuals/task-board.md](docs/manuals/task-board.md) for the full usage manual.
 

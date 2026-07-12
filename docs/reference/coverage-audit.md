@@ -68,12 +68,22 @@
 
 **B 类覆盖度**:v4 覆盖 0,部分 5,未覆盖 25。v5 计划:跨持久化产物引用(落盘交付加 crossRefs:handoffFiles/automemoryEntries/basicMemoryNotes/criticFeedbackArchive/planningFiles),让 taskdoc 成为 session 的"索引中心"而非孤立文件。
 
-## v4.1 新增覆盖(本轮)
+## v4.1 新增覆盖
 
 - **sessionStats**(解析器聚合):criticCount/reviewerCount/agentsSpawned/askUserCount/taskCount/phaseCount/toolCallTotal——从已有 flags/toolCalls 计算,数据单源
 - **CommitGroup**(schema 变更):改动文件按 commit 分组
 - **verificationItems**(解析器归类):验证结果按类型(tsc/lint/cargo/test/i18n/git commits/integration)分组
 - **noteItems**(解析器归类):需注意按类型(assumption/tech-debt/handoff/version-control/automemory/known-breakage)分组
+
+## v4.2 新增覆盖(展示层修复 + 交互)
+
+- **相对时间排序**:后端 TaskdocMeta 加 generatedAt(解析 frontmatter `generated` 字段),前端左列表按生成时间倒序 + 显示相对时间(formatRelative,Intl.RelativeTimeFormat)。空值降级 fileName 兜底。
+- **CommitGroup 未分组修复**(解析器):parseChangedFilesSection 遇非 commit 非文件列表行(如"未分组"标题)清空 currentGroup,未 commit 文件不再错误归到最后一个 commit,进独立未分组 group。
+- **验证折叠状态标签**:VerificationItemsDisplay 折叠框标题带状态文字标签(all passed / has errors / info),全绿默认折叠可跳过,有错误默认展开红字提醒。状态从关键词判定(不做精确数字提取)。
+- **0 值不显示**:phase 的 messageCount=0 或区间 0-0 时不显示(runtime-landing 区间写自然语言时解析为 0,诚实不误导而非显示"0 msgs")。
+- **模板强制提醒**:区间字段必须 `msg X-Y (N 条)` 格式(不可写 `session 前段`);未 commit 文件必须放独立未分组区(不与 commit 行混)。
+
+**v4.2 后覆盖度**:C 类展示层信息架构完善(相对时间导航 + 折叠状态标签降低扫读成本),CommitGroup 归类准确(未 commit 文件不再错归)。覆盖度数据本身无新增(仍 v4/v4.1 的字段),v4.2 是展示层 + 解析器 bug 修复。
 
 ## v5 计划(下轮,只记触发的)
 
@@ -87,10 +97,10 @@
 
 ## 总结
 
-| 类别 | v4 覆盖 | v4.1 新增 | v5 计划 |
-|---|---|---|---|
-| C session 过程 | 20 ✅ + 12 🟡 | +4(聚合/归类) | +3(需 LLM 提供的统计) |
-| A harness 环境 | 0 ✅ + 3 🟡 | +1(agent 聚合) | +4(commandCalls/hookTriggers/skill次数/templateVersion) |
-| B 跨产物引用 | 0 ✅ + 5 🟡 | 0 | +5(crossRefs 各类) |
+| 类别 | v4 覆盖 | v4.1 新增 | v4.2 新增 | v5 计划 |
+|---|---|---|---|---|
+| C session 过程 | 20 ✅ + 12 🟡 | +4(聚合/归类) | +展示层(相对时间/折叠状态标签/0值不显示) | +3(需 LLM 提供的统计) |
+| A harness 环境 | 0 ✅ + 3 🟡 | +1(agent 聚合) | — | +4(commandCalls/hookTriggers/skill次数/templateVersion) |
+| B 跨产物引用 | 0 ✅ + 5 🟡 | 0 | — | +5(crossRefs 各类) |
 
-**v4.1 后覆盖度**:C 类 session 过程信息基本全覆盖(含聚合/归类),A/B 类仍有缺口留 v5。设计哲学"不怕冗余怕丢失"在 session 内过程信息上已实现,harness 环境元数据和跨产物引用是 v5 方向。
+**v4.2 后覆盖度**:C 类 session 过程信息展示层完善(相对时间导航 + 折叠状态标签降低扫读成本 + CommitGroup 归类准确),A/B 类仍有缺口留 v5。设计哲学"不怕冗余怕丢失"在 session 内过程信息上已实现,harness 环境元数据和跨产物引用是 v5 方向。

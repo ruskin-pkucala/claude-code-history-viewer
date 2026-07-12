@@ -79,7 +79,8 @@ phase 的「跳转到阶段起点」用异步编排(C1 修复):找到 session �
 
 ### 2. 选记录
 
-- 左列表显示所有 taskdoc(按文件名)
+- 左列表显示所有 taskdoc(**按生成时间倒序,最新在上**;v4.2)
+- 每条任务 id 右侧显示相对时间(如"3 天前"),来自 frontmatter `generated` 字段(v4.2)
 - 选中后展开子任务树(每个 task title 一行,带阶段色圆点)
 - 父条目副标题显示 session 整体目标首句
 
@@ -94,8 +95,11 @@ phase 的「跳转到阶段起点」用异步编排(C1 修复):找到 session �
 - **Session 概述**(理解阶段):sessionStats 卡片(聚合统计)+ 4 子项(整体目标/任务全景/复述三要素/关键约束)
 - **任务流**:每个 task 一块,含 phases 折叠容器
   - 每个 phase:阶段标签 + flags badge + 工具调用 badge(带 note)+ thinking/harnessValue(Markdown 渲染)+ 关键问题/关键决策(结构化)+ compliance 事件(outcome 语义色)+ verification(验证阶段)
+  - **messageCount=0 时不显示消息数**(v4.2):runtime-landing 区间写自然语言时解析为 0,诚实不误导而非显示"0 msgs"
 - **Session 元观察**:跨 session 元层面观察
-- **落盘交付**(落盘阶段):目标回扣 + 做了什么 + 改动文件(CommitGroup 折叠)+ 关键决策 + 验证结果(分组)+ 需注意(分组)
+- **落盘交付**(落盘阶段):目标回扣 + 做了什么 + 改动文件(CommitGroup 折叠,未 commit 文件独立未分组区)+ 关键决策 + 验证结果(折叠+状态标签)+ 需注意(折叠)
+  - **验证/需注意折叠框**(v4.2):每个 category 一个折叠框,标题带状态文字标签(all passed 绿/has errors 红/info 灰)+ 条数。全绿默认折叠可跳过,有错误默认展开红字提醒。
+  - **CommitGroup 未分组**(v4.2):未 commit 文件(如 .planning/ 计划文档、模板)独立成"未分组"区,不错误归到最后一个 commit。
 
 ### 5. 生成新 taskdoc
 
@@ -103,10 +107,12 @@ phase 的「跳转到阶段起点」用异步编排(C1 修复):找到 session �
 - 文件名:`<slug>_<session前8位>.taskdoc.md`
 - 路径:当前项目 `docs/record/`
 - 小改/被中断的任务跳过(不生成完整报告)
+- **区间字段必须 `msg X-Y (N 条)` 格式**(v4.2 模板强制):不可写 `session 前段` 等自然语言(解析为 0 显示空)
 
 ## 已知限制
 
 - **离线 taskdoc leadUuid 空**:从 JSONL 回溯生成的 taskdoc 可能 leadUuid 空(无法从离线数据补全),跳转按钮禁用。runtime-landing 生成的有 leadUuid。
 - **noteItems 关键词归类天花板**:需注意项不含预设关键词时全归 "other"。模板已指引用前缀词(假设:/技术债:)提高命中率。
+- **验证状态标签关键词判定**(v4.2):all passed / has errors 从关键词扫描(有 fail/error→红,有 0 error/passed/通过→绿),不做精确数字提取。天花板是覆盖常见测试词,归类不准时扩关键词表。
 - **CommitGroup 离线提取可能不准**:offline-llm 从 Bash 工具调用提取 commit hash 可能不准。runtime-landing 主窗口手写最准。
-- **剩余历史 session 未补生成**:每项目 90+/120+ session 只重生了少量,其余看板显示空状态(符合设计)。
+- **历史 session 补生成**:LabPulse/SiteVision 各补生近 30 份(offline-llm),其余历史 session 看板显示空状态(符合设计)。
