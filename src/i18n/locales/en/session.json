@@ -286,5 +286,13 @@
   "session.taskBoard.result": "Result",
   "session.taskBoard.coverage": "Coverage",
   "session.taskBoard.noUuidTooltip": "Offline data has no UUID, cannot navigate",
-  "session.taskBoard.noUuid": "No UUID (offline data)"
+  "session.taskBoard.noUuid": "No UUID (offline data)",
+  "session.taskBoard.statTaskCount": "Tasks",
+  "session.taskBoard.statPhaseCount": "Phases",
+  "session.taskBoard.statCriticCount": "Critic",
+  "session.taskBoard.statReviewerCount": "Reviewer",
+  "session.taskBoard.statAskUserCount": "AskUser",
+  "session.taskBoard.statToolCallTotal": "Tool Calls",
+  "session.taskBoard.statAgentsSpawned": "Agents Spawned",
+  "session.taskBoard.ungroupedFiles": "Ungrouped"
 }

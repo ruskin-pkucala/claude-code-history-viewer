@@ -5,8 +5,8 @@
  * 직접 수정하지 마세요.
  *
  * 생성 명령: pnpm run generate:i18n-types
- * 생성 시간: 2026-07-12T01:29:15.109Z
- * 총 키 개수: 1896
+ * 생성 시간: 2026-07-12T05:29:11.966Z
+ * 총 키 개수: 1904
  * Namespace 수: 11
  */
 
@@ -413,7 +413,7 @@ export type AnalyticsKeys =
   | 'analytics.weeklyActivity';
 
 /**
- * session namespace의 번역 키 (288개)
+ * session namespace의 번역 키 (296개)
  * 파일: locales/{lang}/session.json
  */
 export type SessionKeys =
@@ -693,11 +693,19 @@ export type SessionKeys =
   | 'session.taskBoard.restatement'
   | 'session.taskBoard.result'
   | 'session.taskBoard.sessionOverview'
+  | 'session.taskBoard.statAgentsSpawned'
+  | 'session.taskBoard.statAskUserCount'
+  | 'session.taskBoard.statCriticCount'
+  | 'session.taskBoard.statPhaseCount'
+  | 'session.taskBoard.statReviewerCount'
+  | 'session.taskBoard.statTaskCount'
+  | 'session.taskBoard.statToolCallTotal'
   | 'session.taskBoard.taskBoundary'
   | 'session.taskBoard.taskLandscape'
   | 'session.taskBoard.thinkingLabel'
   | 'session.taskBoard.title'
   | 'session.taskBoard.toolCallsLabel'
+  | 'session.taskBoard.ungroupedFiles'
   | 'session.taskBoard.verificationLabel'
   | 'session.taskBoard.verificationResult'
   | 'session.title'
@@ -3129,11 +3137,19 @@ export type TranslationKey =
   | 'session.taskBoard.restatement'
   | 'session.taskBoard.result'
   | 'session.taskBoard.sessionOverview'
+  | 'session.taskBoard.statAgentsSpawned'
+  | 'session.taskBoard.statAskUserCount'
+  | 'session.taskBoard.statCriticCount'
+  | 'session.taskBoard.statPhaseCount'
+  | 'session.taskBoard.statReviewerCount'
+  | 'session.taskBoard.statTaskCount'
+  | 'session.taskBoard.statToolCallTotal'
   | 'session.taskBoard.taskBoundary'
   | 'session.taskBoard.taskLandscape'
   | 'session.taskBoard.thinkingLabel'
   | 'session.taskBoard.title'
   | 'session.taskBoard.toolCallsLabel'
+  | 'session.taskBoard.ungroupedFiles'
   | 'session.taskBoard.verificationLabel'
   | 'session.taskBoard.verificationResult'
   | 'session.title'

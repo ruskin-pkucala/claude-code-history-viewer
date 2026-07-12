@@ -286,5 +286,13 @@
   "session.taskBoard.result": "结果",
   "session.taskBoard.coverage": "覆盖",
   "session.taskBoard.noUuidTooltip": "离线数据无 UUID，无法跳转",
-  "session.taskBoard.noUuid": "无 UUID（离线数据）"
+  "session.taskBoard.noUuid": "无 UUID（离线数据）",
+  "session.taskBoard.statTaskCount": "任务数",
+  "session.taskBoard.statPhaseCount": "阶段数",
+  "session.taskBoard.statCriticCount": "Critic 次数",
+  "session.taskBoard.statReviewerCount": "Reviewer 次数",
+  "session.taskBoard.statAskUserCount": "提问次数",
+  "session.taskBoard.statToolCallTotal": "工具调用",
+  "session.taskBoard.statAgentsSpawned": "Agent 调度",
+  "session.taskBoard.ungroupedFiles": "未分组"
 }

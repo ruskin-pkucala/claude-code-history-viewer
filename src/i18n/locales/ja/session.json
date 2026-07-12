@@ -286,5 +286,13 @@
   "session.taskBoard.result": "結果",
   "session.taskBoard.coverage": "カバレッジ",
   "session.taskBoard.noUuidTooltip": "オフラインデータにはUUIDがないため移動できません",
-  "session.taskBoard.noUuid": "UUIDなし（オフラインデータ）"
+  "session.taskBoard.noUuid": "UUIDなし（オフラインデータ）",
+  "session.taskBoard.statTaskCount": "タスク",
+  "session.taskBoard.statPhaseCount": "フェーズ",
+  "session.taskBoard.statCriticCount": "Critic",
+  "session.taskBoard.statReviewerCount": "Reviewer",
+  "session.taskBoard.statAskUserCount": "AskUser",
+  "session.taskBoard.statToolCallTotal": "ツール呼び出し",
+  "session.taskBoard.statAgentsSpawned": "Agent 呼び出し",
+  "session.taskBoard.ungroupedFiles": "未分類"
 }

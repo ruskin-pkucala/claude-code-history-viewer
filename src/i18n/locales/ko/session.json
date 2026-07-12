@@ -286,5 +286,13 @@
   "session.taskBoard.result": "결과",
   "session.taskBoard.coverage": "커버리지",
   "session.taskBoard.noUuidTooltip": "오프라인 데이터에 UUID가 없어 이동할 수 없습니다",
-  "session.taskBoard.noUuid": "UUID 없음 (오프라인 데이터)"
+  "session.taskBoard.noUuid": "UUID 없음 (오프라인 데이터)",
+  "session.taskBoard.statTaskCount": "태스크",
+  "session.taskBoard.statPhaseCount": "단계",
+  "session.taskBoard.statCriticCount": "Critic",
+  "session.taskBoard.statReviewerCount": "Reviewer",
+  "session.taskBoard.statAskUserCount": "AskUser",
+  "session.taskBoard.statToolCallTotal": "도구 호출",
+  "session.taskBoard.statAgentsSpawned": "Agent 호출",
+  "session.taskBoard.ungroupedFiles": "미분류"
 }
