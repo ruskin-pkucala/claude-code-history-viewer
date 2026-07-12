@@ -149,6 +149,8 @@
   "analytics.tooltip.sessions": "セッション",
   "analytics.tooltip.share": "割合",
   "analytics.tooltip.tokens": "トークン",
+  "analytics.tooltip.commits": "コミット",
+  "analytics.tooltip.date": "日付",
   "analytics.tooltipMessages": "メッセージ:",
   "analytics.tooltipSessions": "セッション:",
   "analytics.tooltipTokens": "トークン:",

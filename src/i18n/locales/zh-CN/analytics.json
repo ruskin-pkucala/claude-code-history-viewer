@@ -149,6 +149,8 @@
   "analytics.tooltip.sessions": "会话",
   "analytics.tooltip.share": "占比",
   "analytics.tooltip.tokens": "令牌",
+  "analytics.tooltip.commits": "提交",
+  "analytics.tooltip.date": "日期",
   "analytics.tooltipMessages": "消息:",
   "analytics.tooltipSessions": "会话:",
   "analytics.tooltipTokens": "令牌:",

@@ -42,7 +42,7 @@ static GENERATED_LINE_RE: Lazy<Regex> =
 /// `session` is parsed from frontmatter (the authoritative identity), so it
 /// survives file renames. `file_name` is the original name for `read_taskdoc`.
 /// `generated_at` is the frontmatter `generated:` date for relative-time display
-/// and recency sorting; empty string if absent (frontend falls back to file_name sort).
+/// and recency sorting; empty string if absent (frontend falls back to `file_name` sort).
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TaskdocMeta {

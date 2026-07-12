@@ -279,3 +279,24 @@ export async function fetchGlobalStatsSummary(
     return summary;
   });
 }
+
+/**
+ * Scan every git repository under `workRoot` and return per-local-day commit
+ * counts. Consumed by the DailyReportViewer overview page to light up git
+ * commit numbers alongside the AI-activity heatmap.
+ *
+ * `startDate`/`endDate` are `YYYY-MM-DD`; when omitted the backend scans the
+ * full history of each repo. Callers should pass a bounded range to keep the
+ * git log cost predictable.
+ */
+export async function fetchGitCommits(
+  workRoot: string,
+  startDate?: string,
+  endDate?: string,
+): Promise<Record<string, number>> {
+  return api<Record<string, number>>("scan_git_commits", {
+    workRoot,
+    startDate,
+    endDate,
+  });
+}

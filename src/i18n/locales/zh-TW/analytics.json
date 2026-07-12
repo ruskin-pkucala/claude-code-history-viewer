@@ -149,6 +149,8 @@
   "analytics.tooltip.sessions": "對話",
   "analytics.tooltip.share": "占比",
   "analytics.tooltip.tokens": "權杖",
+  "analytics.tooltip.commits": "提交",
+  "analytics.tooltip.date": "日期",
   "analytics.tooltipMessages": "訊息:",
   "analytics.tooltipSessions": "對話:",
   "analytics.tooltipTokens": "權杖:",

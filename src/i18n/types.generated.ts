@@ -5,8 +5,8 @@
  * 직접 수정하지 마세요.
  *
  * 생성 명령: pnpm run generate:i18n-types
- * 생성 시간: 2026-07-12T15:01:22.392Z
- * 총 키 개수: 1907
+ * 생성 시간: 2026-07-12T16:53:18.623Z
+ * 총 키 개수: 1913
  * Namespace 수: 11
  */
 
@@ -225,7 +225,7 @@ export type CommonKeys =
   | 'time.yesterday';
 
 /**
- * analytics namespace의 번역 키 (182개)
+ * analytics namespace의 번역 키 (184개)
  * 파일: locales/{lang}/analytics.json
  */
 export type AnalyticsKeys =
@@ -383,6 +383,8 @@ export type AnalyticsKeys =
   | 'analytics.toolUsageTime'
   | 'analytics.toolsUsed'
   | 'analytics.tooltip.activities'
+  | 'analytics.tooltip.commits'
+  | 'analytics.tooltip.date'
   | 'analytics.tooltip.messages'
   | 'analytics.tooltip.sessions'
   | 'analytics.tooltip.share'
@@ -413,7 +415,7 @@ export type AnalyticsKeys =
   | 'analytics.weeklyActivity';
 
 /**
- * session namespace의 번역 키 (299개)
+ * session namespace의 번역 키 (303개)
  * 파일: locales/{lang}/session.json
  */
 export type SessionKeys =
@@ -530,6 +532,10 @@ export type SessionKeys =
   | 'session.dailyReport.loadErrorTitle'
   | 'session.dailyReport.loading'
   | 'session.dailyReport.navLabel'
+  | 'session.dailyReport.overview'
+  | 'session.dailyReport.overviewCommitsError'
+  | 'session.dailyReport.overviewEmpty'
+  | 'session.dailyReport.overviewTableTitle'
   | 'session.dailyReport.title'
   | 'session.deleteConfirm'
   | 'session.deleteError'
@@ -2199,6 +2205,8 @@ export type TranslationKey =
   | 'analytics.toolUsageTime'
   | 'analytics.toolsUsed'
   | 'analytics.tooltip.activities'
+  | 'analytics.tooltip.commits'
+  | 'analytics.tooltip.date'
   | 'analytics.tooltip.messages'
   | 'analytics.tooltip.sessions'
   | 'analytics.tooltip.share'
@@ -2977,6 +2985,10 @@ export type TranslationKey =
   | 'session.dailyReport.loadErrorTitle'
   | 'session.dailyReport.loading'
   | 'session.dailyReport.navLabel'
+  | 'session.dailyReport.overview'
+  | 'session.dailyReport.overviewCommitsError'
+  | 'session.dailyReport.overviewEmpty'
+  | 'session.dailyReport.overviewTableTitle'
   | 'session.dailyReport.title'
   | 'session.deleteConfirm'
   | 'session.deleteError'

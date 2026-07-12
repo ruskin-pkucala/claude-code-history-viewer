@@ -149,6 +149,8 @@
   "analytics.tooltip.sessions": "세션",
   "analytics.tooltip.share": "비율",
   "analytics.tooltip.tokens": "토큰",
+  "analytics.tooltip.commits": "커밋",
+  "analytics.tooltip.date": "날짜",
   "analytics.tooltipMessages": "메시지:",
   "analytics.tooltipSessions": "세션:",
   "analytics.tooltipTokens": "토큰:",

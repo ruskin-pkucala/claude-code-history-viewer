@@ -3921,6 +3921,101 @@ pub async fn get_global_stats_summary(
     Ok(summary)
 }
 
+/// Scan every git repository under `work_root` and aggregate commit counts per
+/// local-calendar day. Returns a map of `YYYY-MM-DD` → commit count, consumed by
+/// the `DailyReportViewer` overview page alongside `get_global_stats_summary`.
+///
+/// `--date=local` makes each commit's day bucket use the local timezone, matching
+/// how `export_daily.rs` buckets by `last_message_time` local day — so a cell lit
+/// by AI activity on day D and a commit counted on day D line up.
+///
+/// Prunes `node_modules`/`target`/`dist`/`.planning` so nested submodule `.git`
+/// dirs and vendored copies don't double-count.
+///
+/// lazy: `work_root` is caller-supplied (the frontend passes the configured daily
+/// report dir's parent). If multi-root scanning is needed later, promote to a
+/// `Vec<String>` — current single-root shape covers the `SynologyDrive` workspace.
+#[tauri::command]
+pub async fn scan_git_commits(
+    work_root: String,
+    start_date: Option<String>,
+    end_date: Option<String>,
+) -> Result<HashMap<String, i64>, String> {
+    let root = PathBuf::from(&work_root);
+    if !root.is_absolute() {
+        return Err("work_root must be absolute".to_string());
+    }
+    if !root.exists() || !root.is_dir() {
+        // Missing/unconfigured root → empty map, not an error (mirrors list_daily_reports).
+        return Ok(HashMap::new());
+    }
+
+    let prune_dirs: &[&str] = &["node_modules", "target", "dist", ".planning", ".git"];
+
+    // Collect every repo (a dir whose direct child is a `.git` dir) under work_root.
+    let mut repos: Vec<PathBuf> = Vec::new();
+    for entry in WalkDir::new(&root)
+        .min_depth(1)
+        .into_iter()
+        .filter_entry(|e| {
+            let name = e.file_name().to_string_lossy();
+            // Skip the prune set, but never skip the root itself on the first yield.
+            e.depth() == 0 || !prune_dirs.contains(&name.as_ref())
+        })
+    {
+        let entry = match entry {
+            Ok(e) => e,
+            Err(_) => continue,
+        };
+        if !entry.file_type().is_dir() {
+            continue;
+        }
+        // A repo is a dir that directly contains `.git`.
+        if entry.path().join(".git").is_dir() {
+            repos.push(entry.path().to_path_buf());
+        }
+    }
+
+    let mut counts: HashMap<String, i64> = HashMap::new();
+
+    for repo in repos {
+        // One git call per repo: emit each commit's local-calendar date, then
+        // bucket per line. `--date=local` + `--date=format` gives us the local
+        // day string directly, so no timezone math is needed in Rust.
+        let mut args: Vec<String> = vec![
+            "log".into(),
+            "--pretty=format:%ad".into(),
+            "--date=local".into(),
+            "--date=format:%Y-%m-%d".into(),
+        ];
+        if let Some(ref start) = start_date {
+            args.push(format!("--since={start}T00:00:00"));
+        }
+        if let Some(ref end) = end_date {
+            args.push(format!("--until={end}T23:59:59"));
+        }
+
+        let output = std::process::Command::new("git")
+            .args(&args)
+            .current_dir(&repo)
+            .output();
+        let stdout = match output {
+            Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout).into_owned(),
+            // Not a git repo / no commits / git missing → skip silently.
+            _ => continue,
+        };
+
+        for line in stdout.lines() {
+            let d = line.trim();
+            if !d.is_empty() {
+                *counts.entry(d.to_string()).or_insert(0) += 1;
+            }
+        }
+    }
+
+    Ok(counts)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

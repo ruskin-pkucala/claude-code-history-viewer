@@ -149,6 +149,8 @@
   "analytics.tooltip.sessions": "Sessions",
   "analytics.tooltip.share": "Share",
   "analytics.tooltip.tokens": "Tokens",
+  "analytics.tooltip.commits": "Commits",
+  "analytics.tooltip.date": "Date",
   "analytics.tooltipMessages": "Messages:",
   "analytics.tooltipSessions": "Sessions:",
   "analytics.tooltipTokens": "Tokens:",

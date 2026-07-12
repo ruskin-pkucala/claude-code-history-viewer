@@ -15,6 +15,18 @@ import { formatNumber, getHeatColor } from "../utils";
 
 interface ActivityHeatmapProps {
   data: DailyStats[];
+  /**
+   * Optional git-commit counts keyed by `YYYY-MM-DD`. When supplied, a commits
+   * row is appended to each cell's tooltip and the value is shown. Callers that
+   * don't have git data (the existing analytics views) simply omit it.
+   */
+  gitCommits?: Record<string, number>;
+  /**
+   * Optional callback fired when a day cell is clicked. Used by the
+   * DailyReportViewer overview page to jump to that day's report. Omitting it
+   * keeps the cell as a plain tooltip-only button (existing analytics behavior).
+   */
+  onDateClick?: (date: string) => void;
 }
 
 /** Parse "YYYY-MM-DD" into a local Date (returns epoch fallback on invalid input) */
@@ -51,14 +63,16 @@ interface CalendarDay {
   messageCount: number;
   sessionCount: number;
   totalTokens: number;
+  commitCount: number; // git commits for the day (0 when no git data supplied)
 }
 
-const EMPTY_CELL: CalendarDay = { date: null, dayNum: 0, messageCount: 0, sessionCount: 0, totalTokens: 0 };
+const EMPTY_CELL: CalendarDay = { date: null, dayNum: 0, messageCount: 0, sessionCount: 0, totalTokens: 0, commitCount: 0 };
 
 /** Build a calendar grid for a given month */
 function buildMonthGrid(
   yearMonth: string,
-  entries: DailyStats[]
+  entries: DailyStats[],
+  gitCommits?: Record<string, number>
 ): CalendarDay[][] {
   const [year, month] = yearMonth.split("-").map(Number);
   const y = year ?? 2000;
@@ -93,6 +107,7 @@ function buildMonthGrid(
       messageCount: stats?.message_count ?? 0,
       sessionCount: stats?.session_count ?? 0,
       totalTokens: stats?.total_tokens ?? 0,
+      commitCount: gitCommits?.[dateStr] ?? 0,
     });
 
     if (currentWeek.length === 7) {
@@ -124,9 +139,12 @@ const MonthBlock: React.FC<{
   weeks: CalendarDay[][];
   maxActivity: number;
   weekdayLabels: string[];
-}> = React.memo(({ yearMonth, weeks, maxActivity, weekdayLabels }) => {
+  gitCommits?: Record<string, number>;
+  onDateClick?: (date: string) => void;
+}> = React.memo(({ yearMonth, weeks, maxActivity, weekdayLabels, gitCommits, onDateClick }) => {
   const { t } = useTranslation();
   const monthLabel = formatMonthLabel(yearMonth);
+  const hasGitCommits = gitCommits != null;
 
   return (
     <div className="flex flex-col gap-1">
@@ -162,6 +180,7 @@ const MonthBlock: React.FC<{
                 <TooltipTrigger asChild>
                   <button
                     type="button"
+                    onClick={onDateClick ? () => onDateClick(cell.date!) : undefined}
                     className={cn(
                       "w-[14px] h-[14px] rounded-sm cursor-pointer",
                       "transition-transform duration-150",
@@ -189,6 +208,9 @@ const MonthBlock: React.FC<{
                     },
                     { label: t("analytics.tooltip.sessions"), value: cell.sessionCount },
                     { label: t("analytics.tooltip.tokens"), value: formatNumber(cell.totalTokens) },
+                    ...(hasGitCommits
+                      ? [{ label: t("analytics.tooltip.commits"), value: cell.commitCount }]
+                      : []),
                   ]}
                 />
               </Tooltip>
@@ -202,7 +224,7 @@ const MonthBlock: React.FC<{
 
 MonthBlock.displayName = "MonthBlock";
 
-export const ActivityHeatmapComponent: React.FC<ActivityHeatmapProps> = React.memo(({ data }) => {
+export const ActivityHeatmapComponent: React.FC<ActivityHeatmapProps> = React.memo(({ data, gitCommits, onDateClick }) => {
   const { t } = useTranslation();
   const weekdayLabels = t("analytics.weekdayNamesShort", { returnObjects: true }) as string[];
 
@@ -213,7 +235,7 @@ export const ActivityHeatmapComponent: React.FC<ActivityHeatmapProps> = React.me
 
     const monthEntries: Array<{ key: string; weeks: CalendarDay[][] }> = [];
     for (const [key, entries] of grouped) {
-      const weeks = buildMonthGrid(key, entries);
+      const weeks = buildMonthGrid(key, entries, gitCommits);
       for (const week of weeks) {
         for (const cell of week) {
           if (cell.messageCount > max) max = cell.messageCount;
@@ -224,7 +246,7 @@ export const ActivityHeatmapComponent: React.FC<ActivityHeatmapProps> = React.me
     }
 
     return { months: monthEntries, maxActivity: Math.max(max, 1), totalMessages: total };
-  }, [data]);
+  }, [data, gitCommits]);
 
   return (
     <div className="space-y-4">
@@ -237,6 +259,8 @@ export const ActivityHeatmapComponent: React.FC<ActivityHeatmapProps> = React.me
             weeks={weeks}
             maxActivity={maxActivity}
             weekdayLabels={weekdayLabels}
+            gitCommits={gitCommits}
+            onDateClick={onDateClick}
           />
         ))}
       </div>
