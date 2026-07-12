@@ -1,7 +1,7 @@
 # 任务看板使用手册
 
 > 创建:2026-07-12
-> 关联:[覆盖度审计](../../.planning/coverage-audit.md) / [v4.1 修改计划](../../.planning/taskdoc-v4.1-display-plan.md)
+> 关联:[覆盖度审计](../reference/coverage-audit.md) / [v4.1 修改计划](./plans/taskdoc-v4.1-display-plan.md)
 
 ## 设计思路
 
@@ -62,7 +62,7 @@ phase 的「跳转到阶段起点」用异步编排(C1 修复):找到 session �
 
 ## 功能匹配表(覆盖度)
 
-详见 [覆盖度审计](../../.planning/coverage-audit.md)。摘要:
+详见 [覆盖度审计](../reference/coverage-audit.md)。摘要:
 
 | 类别 | 覆盖 | 说明 |
 |---|---|---|

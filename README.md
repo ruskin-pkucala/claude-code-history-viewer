@@ -132,7 +132,7 @@ Antigravity note: the viewer resolves the Antigravity root as `~/.gemini/antigra
 
 ### Task Board Coverage
 
-The Task Board reads **taskdoc** files — LLM-authored session execution reports written at landing time per the `~/.claude/templates/landing-report.md` template. Coverage of information types (see [full audit](.planning/coverage-audit.md)):
+The Task Board reads **taskdoc** files — LLM-authored session execution reports written at landing time per the `~/.claude/templates/landing-report.md` template. Coverage of information types (see [full audit](docs/reference/coverage-audit.md)):
 
 | Category | What it covers | Coverage |
 |----------|----------------|----------|
