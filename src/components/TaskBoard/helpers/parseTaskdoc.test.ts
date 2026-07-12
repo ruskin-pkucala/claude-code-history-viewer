@@ -810,3 +810,99 @@ generator: main
     }
   });
 });
+
+  it('v4.2.1: phase 名带括号说明仍能解析(如 `理解(读报告+调研现状)` → 理解)', () => {
+    const md = `---
+session: eee-1111-2222-3333-444455556666
+project: TestProject
+generated: 2026-07-12
+source: offline-llm
+messageCount: 10
+generator: agent
+---
+
+# Session 任务线
+
+## Session 概述
+- **整体目标**: 测 phase 名带括号
+
+## 任务列表
+
+### Task 1: 测试
+- **边界**: msg 1 - 10 (10 条)
+- **摘要**: 测括号
+- **phases**:
+  #### 阶段1: 理解(读报告+调研现状)
+  - **区间**: msg 1-5 (5 条)
+  - **flags**:
+    - inferred=F, hasCritic=F, hasReviewer=F, hasUserInterruption=F, hasCommit=F, hasPlanning=F, hasAutomemory=F, hasBasicMemory=F
+    - skillUsed=, leadUuid=abc
+  #### 阶段2: 执行(后端实现)
+  - **区间**: msg 6-10 (5 条)
+  - **flags**:
+    - inferred=F, hasCritic=F, hasReviewer=F, hasUserInterruption=F, hasCommit=F, hasPlanning=F, hasAutomemory=F, hasBasicMemory=F
+    - skillUsed=, leadUuid=def
+
+## 落盘交付
+### 目标回扣
+原计划目标: 测括号
+实际交付: 测完
+偏差: 无
+
+### 验证结果
+- tsc: 0 errors
+
+### 需注意
+- 假设: 测试用
+`;
+    const r = parseTaskdoc(md)!;
+    expect(r.tasks[0]!.phases).toHaveLength(2);
+    expect(r.tasks[0]!.phases[0]!.phase).toBe('理解');
+    expect(r.tasks[0]!.phases[1]!.phase).toBe('执行');
+    expect(r.sessionStats.phaseCount).toBe(2);
+  });
+
+  it('v4.2.1: 合并阶段名 `执行+验证` 解析为执行(第一个匹配)', () => {
+    const md = `---
+session: fff-1111-2222-3333-444455556666
+project: TestProject
+generated: 2026-07-12
+source: offline-llm
+messageCount: 10
+generator: agent
+---
+
+# Session 任务线
+
+## Session 概述
+- **整体目标**: 测合并阶段
+
+## 任务列表
+
+### Task 1: 测试
+- **边界**: msg 1 - 10 (10 条)
+- **摘要**: 测合并
+- **phases**:
+  #### 阶段1: 执行+验证
+  - **区间**: msg 1-10 (10 条)
+  - **flags**:
+    - inferred=F, hasCritic=F, hasReviewer=F, hasUserInterruption=F, hasCommit=F, hasPlanning=F, hasAutomemory=F, hasBasicMemory=F
+    - skillUsed=, leadUuid=abc
+
+## 落盘交付
+### 目标回扣
+原计划目标: 测合并
+实际交付: 测完
+偏差: 无
+
+### 验证结果
+- tsc: 0 errors
+
+### 需注意
+- 假设: 测试用
+`;
+    const r = parseTaskdoc(md)!;
+    expect(r.tasks[0]!.phases).toHaveLength(1);
+    expect(r.tasks[0]!.phases[0]!.phase).toBe('执行');
+    expect(r.sessionStats.phaseCount).toBe(1);
+  });

@@ -781,8 +781,31 @@ function classifyNoteItems(notes: string): NoteItem[] {
 
 const PHASES: Phase[] = ['理解', '规划', '执行', '验证', '落盘'];
 
+/**
+ * 从 phase 名提取纯阶段名(去括号说明 + 处理合并阶段如 `执行+验证`)。
+ * v4.2.1:agent 生成时可能给阶段名加括号补充(`理解(读报告+调研现状)`)或合并阶段(`执行+验证`),
+ * 提取括号前部分的第一个匹配 PHASES 的阶段名,避免 phase 被跳过。
+ * lazy: 取括号前第一个匹配,合并阶段的后续阶段名丢失(`执行+验证` 只存 `执行`);升级触发:需保留合并语义时改 schema。
+ */
+function normalizePhaseName(s: string): Phase {
+  const core = s.split(/[（(]/)[0]!.trim();
+  // 精确匹配
+  if ((PHASES as string[]).includes(core)) return core as Phase;
+  // 模糊匹配:在 core(括号前部分)里找第一个出现的阶段名(处理 `执行+验证`)
+  for (const p of PHASES) {
+    if (core.includes(p)) return p;
+  }
+  return core as Phase;
+}
+
+/**
+ * 判断字符串是否含阶段名(容错:阶段名后可能带括号说明或合并阶段如 `执行+验证`)。
+ * v4.2.1:只在括号前的 core 部分判断,避免括号内说明误匹配。
+ */
 function isPhaseName(s: string): s is Phase {
-  return (PHASES as string[]).includes(s.trim());
+  const core = s.split(/[（(]/)[0]!.trim();
+  if ((PHASES as string[]).includes(core)) return true;
+  return PHASES.some((p) => core.includes(p));
 }
 
 // --- 分块解析辅助 ---
@@ -972,7 +995,8 @@ export function parseTaskdoc(markdown: string): Taskdoc | null {
         ph.start,
         j + 1 < phaseHeaders.length ? phaseHeaders[j + 1]!.start : phasesPart.length,
       );
-      phases.push(parsePhaseBlock(phaseBody, ph.phase));
+      // v4.2.1:normalizePhaseName 去括号说明(如 `理解(读报告+调研现状)` → `理解`)
+      phases.push(parsePhaseBlock(phaseBody, normalizePhaseName(ph.phase)));
     }
 
     tasks.push({ title: th.title, startIdx, endIdx, messageCount, compactBreaks, summary, phases });
