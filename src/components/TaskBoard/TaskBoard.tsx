@@ -9,7 +9,7 @@
  * 跳转:phase 的 leadUuid + session UUID → 异步编排跳消息视图(C1)
  */
 
-import { useEffect, useCallback, useState } from 'react';
+import { useEffect, useCallback, useState, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { FileText, FolderOpen, Loader2, AlertCircle, ChevronDown } from 'lucide-react';
 import { OverlayScrollbarsComponent } from 'overlayscrollbars-react';
@@ -181,8 +181,42 @@ export function TaskBoard() {
   const [taskdoc, setTaskdoc] = useState<Taskdoc | null>(null);
   const [contentState, setContentState] = useState<LoadState>('idle');
   const [contentError, setContentError] = useState<string | null>(null);
+  // v4.2.2:只显示有 taskdoc 的项目(下拉过滤),用户反馈同名项目+无 taskdoc 项目太多
+  const [projectsWithTaskdocs, setProjectsWithTaskdocs] = useState<Set<string>>(new Set());
 
   const taskdocDir = selectedProject ? deriveTaskdocDir(selectedProject.actual_path) : '';
+
+  // v4.2.2:projects 变化时批量检查哪些项目有 taskdoc(并行调 listTaskdocs 取 length>0)
+  // lazy: 每个 project 一次 IPC,90+ 项目并行可接受(Tauri IPC 快,listTaskdocs 只是 read_dir);
+  // 升级触发:项目数 >500 时改后端批量命令 list_projects_with_taskdocs。
+  useEffect(() => {
+    if (projects.length === 0) {
+      setProjectsWithTaskdocs(new Set());
+      return;
+    }
+    let cancelled = false;
+    Promise.all(
+      projects.map(async (p) => {
+        try {
+          const dir = deriveTaskdocDir(p.actual_path);
+          const list = await listTaskdocs(dir);
+          return list.length > 0 ? p.path : null;
+        } catch {
+          return null;
+        }
+      }),
+    ).then((results) => {
+      if (cancelled) return;
+      setProjectsWithTaskdocs(new Set(results.filter((r): r is string => r !== null)));
+    });
+    return () => { cancelled = true; };
+  }, [projects]);
+
+  // 派生:只显示有 taskdoc 的项目(selectedProject 即使不在集合里也保留,避免选中态丢失)
+  const visibleProjects = useMemo(
+    () => projects.filter((p) => p.path === selectedProject?.path || projectsWithTaskdocs.has(p.path)),
+    [projects, projectsWithTaskdocs, selectedProject],
+  );
 
   // useEffect#1:依赖 selectedProject.actual_path,listTaskdocs 填左列表 + 默认选第一条
   useEffect(() => {
@@ -293,14 +327,14 @@ export function TaskBoard() {
               const matched = projects.find((p) => p.path === e.target.value);
               if (matched) selectProject(matched);
             }}
-            disabled={projects.length === 0}
+            disabled={visibleProjects.length === 0}
             aria-label={t('session.taskBoard.projectLabel', { defaultValue: 'Project' })}
           >
-            {projects.length === 0 && (
-              <option value="">{t('session.taskBoard.noProject', { defaultValue: 'No projects' })}</option>
+            {visibleProjects.length === 0 && (
+              <option value="">{t('session.taskBoard.noProjectWithTaskdoc', { defaultValue: 'No projects with task records' })}</option>
             )}
-            {projects.map((p) => (
-              <option key={p.path} value={p.path}>
+            {visibleProjects.map((p) => (
+              <option key={p.path} value={p.path} className="bg-background text-foreground">
                 {p.name}
               </option>
             ))}

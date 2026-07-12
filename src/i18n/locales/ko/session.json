@@ -251,6 +251,7 @@
   "session.taskBoard.flagBasicMemory": "basic-mem",
   "session.taskBoard.projectLabel": "프로젝트",
   "session.taskBoard.noProject": "프로젝트 없음",
+  "session.taskBoard.noProjectWithTaskdoc": "작업 기록이 있는 프로젝트 없음",
   "session.taskBoard.listAriaLabel": "작업 기록",
   "session.taskBoard.listTitle": "작업 기록",
   "session.taskBoard.listSubtitle": "{{count}}개 기록",

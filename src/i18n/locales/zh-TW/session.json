@@ -251,6 +251,7 @@
   "session.taskBoard.flagBasicMemory": "basic-mem",
   "session.taskBoard.projectLabel": "專案",
   "session.taskBoard.noProject": "無專案",
+  "session.taskBoard.noProjectWithTaskdoc": "沒有任務記錄的專案",
   "session.taskBoard.listAriaLabel": "任務記錄",
   "session.taskBoard.listTitle": "任務記錄",
   "session.taskBoard.listSubtitle": "{{count}} 筆記錄",

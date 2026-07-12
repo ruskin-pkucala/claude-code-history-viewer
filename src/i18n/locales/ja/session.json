@@ -251,6 +251,7 @@
   "session.taskBoard.flagBasicMemory": "basic-mem",
   "session.taskBoard.projectLabel": "プロジェクト",
   "session.taskBoard.noProject": "プロジェクトなし",
+  "session.taskBoard.noProjectWithTaskdoc": "タスク記録のあるプロジェクトなし",
   "session.taskBoard.listAriaLabel": "タスク記録",
   "session.taskBoard.listTitle": "タスク記録",
   "session.taskBoard.listSubtitle": "{{count}}件の記録",

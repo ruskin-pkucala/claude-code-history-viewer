@@ -251,6 +251,7 @@
   "session.taskBoard.flagBasicMemory": "basic-mem",
   "session.taskBoard.projectLabel": "Project",
   "session.taskBoard.noProject": "No projects",
+  "session.taskBoard.noProjectWithTaskdoc": "No projects with task records",
   "session.taskBoard.listAriaLabel": "Task records",
   "session.taskBoard.listTitle": "Task Records",
   "session.taskBoard.listSubtitle": "{{count}} records",
